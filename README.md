@@ -29,6 +29,13 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 - La clave privada y la biometría permanecen en el dispositivo del empleado.
 - Las tablas `passkey_credenciales` y `web_authn_challenges` pertenecen al diseño inicial y no participan en el flujo actual de Supabase Auth.
 
+### Administración de empleados
+
+- El panel requiere un perfil con rol `ADMIN`.
+- El alta invita al empleado por email y crea su perfil, configuración remota y jornada semanal.
+- Los horarios se configuran por día; la tolerancia y pausa son ajustables por empleado.
+- `SUPABASE_SERVICE_ROLE_KEY` solo se utiliza en la ruta servidor de invitaciones y nunca debe exponerse al navegador.
+
 ### Reloj e identidad
 
 - El servidor configura `fecha_hora_servidor` con `timestamptz`.
@@ -72,7 +79,9 @@ Las opciones del Relying Party de Passkey se configuran en Supabase Auth, no en 
 2. En **Authentication → Passkeys**, habilita Passkey. Para desarrollo local usa RP ID `localhost` y origen `http://localhost:3000`. En producción usa el dominio HTTPS real como RP ID y origen. Mantén estable el RP ID después de registrar credenciales.
 3. En un proyecto nuevo, ejecutar `supabase/schema.sql` en SQL Editor. Si el esquema ya está creado, ejecutar solo `supabase/migrations/20261216230000_secure_profiles_rls.sql`; no volver a ejecutar el esquema completo.
 4. Crear el primer usuario desde **Authentication → Users** y agregar su perfil desde SQL Editor usando el UUID de Auth, nombre, apellido y rol `ADMIN`.
-5. El usuario solicita el enlace en `/login`; al abrirlo, registra su Passkey en su propio teléfono. Luego puede entrar con Passkey.
+5. Configurar `SUPABASE_SERVICE_ROLE_KEY` como variable privada del servidor para permitir que el panel invite empleados.
+6. El administrador crea empleados desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado.
+7. El usuario también puede solicitar el enlace desde `/login`; luego de registrar su Passkey, ingresa con ella.
 
 ## Desarrollo
 
