@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 import { anioActualArgentina, CalculadoraVacaciones } from '@/domain/CalculadoraVacaciones';
+import { resolverOrigenAplicacion } from '@/lib/app-url';
 import { crearClienteSupabaseServidor } from '@/lib/supabase/server';
 
 type HorarioDiario = {
@@ -53,30 +54,6 @@ function fechaActualArgentina() {
   }).formatToParts(new Date());
   const parte = (tipo: string) => partes.find((item) => item.type === tipo)?.value ?? '';
   return `${parte('year')}-${parte('month')}-${parte('day')}`;
-}
-
-function resolverOrigenAplicacion(
-  origenConfigurado: string | undefined,
-  origenSolicitud: string,
-  requiereHttps: boolean,
-) {
-  if (!origenConfigurado) return requiereHttps ? null : origenSolicitud;
-  try {
-    const url = new URL(origenConfigurado);
-    if (
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      (url.pathname !== '/' && url.pathname !== '') ||
-      (requiereHttps && url.protocol !== 'https:')
-    ) {
-      return null;
-    }
-    return url.origin;
-  } catch {
-    return null;
-  }
 }
 
 function leerHorario(value: unknown): HorarioDiario | null {
@@ -249,11 +226,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const origenAplicacion = resolverOrigenAplicacion(
-    process.env.APP_BASE_URL,
-    request.nextUrl.origin,
-    process.env.NODE_ENV === 'production',
-  );
+  const origenAplicacion = resolverOrigenAplicacion(request.nextUrl.origin);
   if (!origenAplicacion) {
     return NextResponse.json(
       {

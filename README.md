@@ -87,7 +87,7 @@ Copiar `.env.example` a `.env.local` y completar valores reales.
 
 No publiques `SUPABASE_SERVICE_ROLE_KEY` ni `PUNTO_HMAC_SECRET`.
 Las opciones del Relying Party de Passkey se configuran en Supabase Auth, no en variables de entorno.
-Configura `APP_BASE_URL` como origen público estable de la aplicación (por ejemplo, `https://fichaje-alpha.vercel.app`), nunca como URL de un deployment Preview protegido. En producción la invitación falla explícitamente si falta este origen.
+Configura `APP_BASE_URL` como origen público estable de la aplicación (por ejemplo, `https://fichaje-alpha.vercel.app`), nunca como URL de un deployment Preview protegido. Las invitaciones y los QR usan ese origen; en producción ambas operaciones fallan explícitamente si falta esta configuración.
 
 ## Supabase
 
@@ -96,7 +96,7 @@ Configura `APP_BASE_URL` como origen público estable de la aplicación (por eje
 3. En un proyecto nuevo, ejecutar `supabase/schema.sql` en SQL Editor. Si el esquema ya está creado, aplicar solo las migraciones pendientes de `supabase/migrations/` en orden; no volver a ejecutar el esquema completo. La migración `20261226211500_empleado_contacto_familia_edicion.sql` agrega columnas de contacto, la tabla protegida de hijos y la función transaccional de edición.
 4. Crear el primer usuario desde **Authentication → Users** y agregar su perfil desde SQL Editor usando el UUID de Auth, nombre, apellido y rol `ADMIN`.
 5. En Vercel, configurar en el entorno **Production** `APP_BASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `PUNTO_HMAC_SECRET`; las variables Supabase públicas (`NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`) también deben corresponder al proyecto correcto. `APP_BASE_URL` debe ser el dominio público estable, no el host de Preview.
-6. El administrador crea empleados, locaciones y puntos de chequeo desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado.
+6. El administrador crea empleados, locaciones y puntos de chequeo desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado. En **Locaciones y accesos → Puntos de chequeo y QR**, abre **Abrir pantalla para emitir QR** y pulsa **Mostrar QR para fichar**. El código aparece solo después de emitirlo y vence según la vigencia configurada para ese punto.
 7. El usuario también puede solicitar el enlace desde `/login`; luego de registrar su Passkey, ingresa con ella.
 
 ## Desarrollo

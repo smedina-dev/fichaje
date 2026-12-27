@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { resolverOrigenAplicacion } from '@/lib/app-url';
 import { crearClienteSupabaseServidor } from '@/lib/supabase/server';
 
 export async function POST(
@@ -13,6 +14,14 @@ export async function POST(
   } = await supabase.auth.getUser();
   if (!user) {
     return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  }
+
+  const origenAplicacion = resolverOrigenAplicacion(request.nextUrl.origin);
+  if (!origenAplicacion) {
+    return NextResponse.json(
+      { error: 'Configura APP_BASE_URL con el dominio público estable de producción.' },
+      { status: 503 },
+    );
   }
 
   const { data: punto, error } = await supabase
@@ -72,7 +81,7 @@ export async function POST(
     codigo,
     sig: signature,
   });
-  const qrUrl = new URL('/fichar', request.nextUrl.origin);
+  const qrUrl = new URL('/fichar', origenAplicacion);
   qrUrl.searchParams.set('qr', payload);
 
   return NextResponse.json({
