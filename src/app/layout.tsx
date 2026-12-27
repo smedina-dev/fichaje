@@ -1,17 +1,24 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { RegistrarServiceWorker } from '@/components/RegistrarServiceWorker';
+import faviconMarcovecchio from './image/marcovecchiobikes.com-favicon.ico';
+import logoMarcovecchio from './image/logo.png';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Fichaje',
-  description: 'Registro de ingresos y egresos',
+  title: 'Fichaje | Marcovecchio Bikes',
+  description: 'Gestión de jornada de Marcovecchio Bikes',
   manifest: '/manifest.webmanifest',
+  icons: {
+    icon: faviconMarcovecchio.src,
+    shortcut: faviconMarcovecchio.src,
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#080e19',
+  themeColor: '#151a17',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
@@ -21,9 +28,15 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         <div className="app-shell">
           <header className="site-header">
             <Link className="brand" href="/">
-              <span className="brand-mark" aria-hidden="true">F</span>
+              <Image
+                className="brand-logo"
+                src={logoMarcovecchio}
+                alt="Marcovecchio Bikes"
+                priority
+              />
+              <span className="brand-divider" aria-hidden="true" />
               <span className="brand-copy">
-                <strong>Fichaje</strong>
+                <strong>FICHAJE</strong>
                 <span>Control de jornada</span>
               </span>
             </Link>
@@ -34,7 +47,10 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             </nav>
           </header>
           {children}
-          <footer className="site-footer">Fichaje · Horario oficial de Argentina</footer>
+          <footer className="site-footer">
+            <span>Marcovecchio Bikes · Control de jornada</span>
+            <span>Horario oficial de Argentina</span>
+          </footer>
         </div>
         <RegistrarServiceWorker />
       </body>

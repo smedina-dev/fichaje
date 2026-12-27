@@ -46,16 +46,31 @@ export default async function AdminPage() {
   }
 
   return (
-    <main>
-      <h1>Administración</h1>
-      <section className="card">
-        <p>Sesión iniciada como {perfil.nombre} {perfil.apellido}.</p>
-        <p>Este panel está protegido y disponible solo para administradores.</p>
-        <a href="/auth/registrar-passkey">Registrar otra Passkey</a>
-        <form action={cerrarSesion}>
-          <button type="submit">Cerrar sesión</button>
-        </form>
-      </section>
+    <main className="admin-page">
+      <header className="admin-page-heading">
+        <div className="admin-heading-copy">
+          <p className="eyebrow">Marcovecchio Bikes <span>/</span> Operaciones</p>
+          <h1>Administración</h1>
+          <p>Equipo, jornadas y puntos de control, bajo una misma gestión.</p>
+        </div>
+        <section className="admin-account-panel" aria-label="Cuenta de administrador">
+          <span className="admin-account-mark" aria-hidden="true">
+            {perfil.nombre.charAt(0)}{perfil.apellido.charAt(0)}
+          </span>
+          <div className="admin-account-info">
+            <span>SESIÓN ADMINISTRATIVA</span>
+            <strong>{perfil.nombre} {perfil.apellido}</strong>
+          </div>
+          <div className="admin-account-actions">
+            <a className="admin-passkey-link" href="/auth/registrar-passkey">Gestionar Passkey</a>
+            <form className="admin-logout-form" action={cerrarSesion}>
+              <button className="admin-logout-button" type="submit">
+                Cerrar sesión <span aria-hidden="true">↗</span>
+              </button>
+            </form>
+          </div>
+        </section>
+      </header>
       <AdminSections />
     </main>
   );

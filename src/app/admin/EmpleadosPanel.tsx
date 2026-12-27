@@ -397,56 +397,66 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
       <section className="card">
         <h2>Alta de empleado</h2>
         <p>Se enviará un enlace al email para que registre su Passkey en su propio dispositivo.</p>
-        <form onSubmit={crearEmpleado}>
-          <label htmlFor="empleado-email">Email</label>
-          <input
-            id="empleado-email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-          <label htmlFor="empleado-nombre">Nombre</label>
-          <input
-            id="empleado-nombre"
-            value={nombre}
-            onChange={(event) => setNombre(event.target.value)}
-            required
-          />
-          <label htmlFor="empleado-apellido">Apellido</label>
-          <input
-            id="empleado-apellido"
-            value={apellido}
-            onChange={(event) => setApellido(event.target.value)}
-            required
-          />
-          <label htmlFor="empleado-dni">DNI (opcional)</label>
-          <input
-            id="empleado-dni"
-            value={dni}
-            onChange={(event) => setDni(event.target.value)}
-          />
-          <label htmlFor="empleado-fecha-ingreso">Fecha de ingreso</label>
-          <input
-            id="empleado-fecha-ingreso"
-            type="date"
-            value={fechaIngreso}
-            onChange={(event) => setFechaIngreso(event.target.value)}
-            required
-          />
+        <form className="employee-create-form" onSubmit={crearEmpleado}>
+          <div className="employee-create-grid">
+            <label className="compact-field">Email
+              <input
+                id="empleado-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </label>
+            <label className="compact-field">Nombre
+              <input
+                id="empleado-nombre"
+                value={nombre}
+                onChange={(event) => setNombre(event.target.value)}
+                required
+              />
+            </label>
+            <label className="compact-field">Apellido
+              <input
+                id="empleado-apellido"
+                value={apellido}
+                onChange={(event) => setApellido(event.target.value)}
+                required
+              />
+            </label>
+            <label className="compact-field">DNI (opcional)
+              <input
+                id="empleado-dni"
+                value={dni}
+                onChange={(event) => setDni(event.target.value)}
+              />
+            </label>
+            <label className="compact-field">Fecha de ingreso
+              <input
+                id="empleado-fecha-ingreso"
+                type="date"
+                value={fechaIngreso}
+                onChange={(event) => setFechaIngreso(event.target.value)}
+                required
+              />
+            </label>
+          </div>
 
           <h3>Jornada semanal — un turno por día</h3>
-          <label htmlFor="tolerancia">Tolerancia de llegada (minutos)</label>
-          <input
-            id="tolerancia"
-            type="number"
-            min="0"
-            max="240"
-            value={tolerancia}
-            onChange={(event) => setTolerancia(Number(event.target.value))}
-            required
-          />
+          <div className="employee-create-grid employee-create-grid-single">
+            <label className="compact-field">Tolerancia de llegada (minutos)
+              <input
+                id="tolerancia"
+                type="number"
+                min="0"
+                max="240"
+                value={tolerancia}
+                onChange={(event) => setTolerancia(Number(event.target.value))}
+                required
+              />
+            </label>
+          </div>
           <fieldset>
             <legend>Copiar horario a varios días</legend>
             <label htmlFor="dia-origen-horario">Copiar horario de</label>

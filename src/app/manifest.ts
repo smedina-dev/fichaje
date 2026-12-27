@@ -2,12 +2,12 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Sistema de Fichaje',
+    name: 'Fichaje | Marcovecchio Bikes',
     short_name: 'Fichaje',
-    description: 'Registro de ingresos y egresos',
+    description: 'Gestión de jornada de Marcovecchio Bikes',
     start_url: '/',
     display: 'standalone',
-    background_color: '#f8fafc',
-    theme_color: '#0f172a',
+    background_color: '#efede6',
+    theme_color: '#151a17',
   };
 }
