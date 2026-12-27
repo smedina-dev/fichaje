@@ -13,17 +13,20 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 
 ### QR/código corto
 
-1. El punto genera una emisión al pulsar el botón.
+1. Cada pantalla queda fija a un punto mediante `/punto/{id}` y muestra su nombre; no permite elegir otro punto públicamente.
 2. Se crea un `nonce` aleatorio y un código de 8 dígitos.
 3. El payload contiene punto, nonce, expiración, código y HMAC-SHA256.
 4. Solo se guardan en PostgreSQL hashes de nonce, código y firma.
 5. El QR contiene el mismo código de un solo uso, firmado con HMAC; la cámara y la entrada manual consumen la misma emisión.
 6. Cada emisión queda ligada al punto y, por este, a su locación.
 7. La vigencia se lee desde `puntos_chequeo.qr_vigencia_segundos`.
+8. La emisión pública se ejecuta solo en el servidor con `SUPABASE_SERVICE_ROLE_KEY`, limita a 10 segundos las renovaciones no consumidas, permite renovar inmediatamente tras un fichaje confirmado e invalida el QR anterior. La clave nunca llega al navegador.
+9. Ver el QR no requiere iniciar sesión; registrar el fichaje sí requiere un empleado autenticado, activo y autorizado para el punto.
+10. La pantalla comprueba el estado de su emisión y crea el siguiente QR cuando el fichaje se confirma. Si no se usa, genera otro al vencer; abrir el enlace sin completar el fichaje no invalida el QR.
 
 ### Fichaje presencial
 
-- El empleado registra el código vigente del punto; el servidor asigna `INGRESO` o `EGRESO` alternando según el último evento del día en Argentina.
+- El primer fichaje de cada día en Argentina siempre es `INGRESO`. Los siguientes alternan según el último evento de ese mismo día; un ingreso sin egreso queda registrado como tal y no se cierra automáticamente al cambiar el día.
 - Se permiten varios pares de entrada/salida en el mismo día.
 - Cada evento guarda la locación donde se usó el código; entrada y salida pueden ocurrir en locaciones distintas si ambas están asignadas al empleado.
 - La RPC bloquea el empleado y consume la emisión junto con la inserción del fichaje, con clave de idempotencia y límite de intentos.
@@ -49,7 +52,7 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 - Los empleados existentes se editan desde su ficha desplegable: datos personales y de contacto, DNI/legajo, estado civil, grupo familiar, jornada, modalidad y saldo vacacional manual por período. Los datos de hijos quedan en una tabla con RLS; el guardado del perfil, jornada, vacaciones e hijos se realiza de forma transaccional.
 - Los resúmenes muestran la dotación por estado, las horas planificadas por semana de empleados activos y los saldos disponibles de vacaciones. No equivalen a horas efectivamente fichadas.
 - La interfaz administrativa usa una paleta oscura de negro, blanco y amarillo, con campos compactos para editar fichas existentes.
-- `SUPABASE_SERVICE_ROLE_KEY` solo se utiliza en la ruta servidor de invitaciones y nunca debe exponerse al navegador.
+- `SUPABASE_SERVICE_ROLE_KEY` solo se utiliza en rutas del servidor para invitaciones y emisión pública del QR; nunca debe exponerse al navegador.
 
 ### Reloj e identidad
 
@@ -93,10 +96,10 @@ Configura `APP_BASE_URL` como origen público estable de la aplicación (por eje
 
 1. En **Authentication → URL Configuration**, configura el Site URL y permite `http://localhost:3000/auth/callback` y `https://fichaje-alpha.vercel.app/auth/callback` (reemplaza el dominio si cambia). En **Authentication → Email Templates**, conserva `{{ .ConfirmationURL }}` como destino del enlace; no escribas una URL de Vercel manualmente.
 2. En **Authentication → Passkeys**, habilita Passkey. Para desarrollo local usa RP ID `localhost` y origen `http://localhost:3000`. En producción usa el dominio HTTPS real como RP ID y origen. Mantén estable el RP ID después de registrar credenciales.
-3. En un proyecto nuevo, ejecutar `supabase/schema.sql` en SQL Editor. Si el esquema ya está creado, aplicar solo las migraciones pendientes de `supabase/migrations/` en orden; no volver a ejecutar el esquema completo. La migración `20261226211500_empleado_contacto_familia_edicion.sql` agrega columnas de contacto, la tabla protegida de hijos y la función transaccional de edición.
+3. En un proyecto nuevo, ejecutar `supabase/schema.sql` en SQL Editor. Si el esquema ya está creado, aplicar solo las migraciones pendientes de `supabase/migrations/` en orden; no volver a ejecutar el esquema completo. Las migraciones agregan, entre otros cambios, la edición transaccional de fichas y la emisión pública de QR con límite por punto.
 4. Crear el primer usuario desde **Authentication → Users** y agregar su perfil desde SQL Editor usando el UUID de Auth, nombre, apellido y rol `ADMIN`.
 5. En Vercel, configurar en el entorno **Production** `APP_BASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `PUNTO_HMAC_SECRET`; las variables Supabase públicas (`NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`) también deben corresponder al proyecto correcto. `APP_BASE_URL` debe ser el dominio público estable, no el host de Preview.
-6. El administrador crea empleados, locaciones y puntos de chequeo desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado. En **Locaciones y accesos → Puntos de chequeo y QR**, abre **Abrir pantalla para emitir QR** y pulsa **Mostrar QR para fichar**. El código aparece solo después de emitirlo y vence según la vigencia configurada para ese punto.
+6. El administrador crea empleados, locaciones y puntos de chequeo desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado. En **Locaciones y accesos → Puntos de chequeo y QR**, abre la pantalla `/punto/{id}` correspondiente y déjala en el dispositivo compartido: el QR se emite sin iniciar sesión, se renueva al confirmarse un fichaje y vence como respaldo. El kiosco permite elegir fondo oscuro o blanco y guarda esa preferencia en el navegador. Usa un perfil de navegador dedicado, sin una sesión administrativa guardada, y muestra la pantalla solo en el punto físico al que corresponde. El servidor sigue determinando INGRESO/EGRESO según el último fichaje del empleado.
 7. El usuario también puede solicitar el enlace desde `/login`; luego de registrar su Passkey, ingresa con ella.
 
 ## Desarrollo

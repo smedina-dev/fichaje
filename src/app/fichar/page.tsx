@@ -37,6 +37,7 @@ function esObjeto(value: unknown): value is Record<string, unknown> {
 export default function FicharPage() {
   const supabase = useMemo(() => crearClienteSupabaseNavegador(), []);
   const idempotencyKey = useRef<string | null>(null);
+  const fechaConsultadaRef = useRef(fechaLocalArgentina());
   const [codigo, setCodigo] = useState('');
   const [historial, setHistorial] = useState<FichajeDelDia[]>([]);
   const [locaciones, setLocaciones] = useState<Record<string, string>>({});
@@ -71,11 +72,12 @@ export default function FicharPage() {
     }
     setAutenticado(true);
 
+    const fechaConsultada = fechaLocalArgentina();
     const { data: fichajes, error: fichajesError } = await supabase
       .from('fichajes')
       .select('id,movimiento,fecha_hora_servidor,locacion_id,punto_id')
       .eq('empleado_id', user.id)
-      .eq('fecha_local', fechaLocalArgentina())
+      .eq('fecha_local', fechaConsultada)
       .order('fecha_hora_servidor', { ascending: false })
       .limit(30);
 
@@ -85,6 +87,7 @@ export default function FicharPage() {
       return;
     }
 
+    fechaConsultadaRef.current = fechaConsultada;
     const registros = fichajes ?? [];
     setHistorial(registros);
     const locacionIds = [...new Set(registros.flatMap((item) => item.locacion_id ?? []))];
@@ -119,6 +122,17 @@ export default function FicharPage() {
   useEffect(() => {
     void cargarHistorial();
   }, [cargarHistorial]);
+
+  useEffect(() => {
+    if (autenticado !== true) return;
+    const timer = window.setInterval(() => {
+      const fechaActual = fechaLocalArgentina();
+      if (fechaConsultadaRef.current !== fechaActual) {
+        void cargarHistorial();
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [autenticado, cargarHistorial]);
 
   const enviarFichaje = useCallback(async (params: { codigo?: string; qrPayload?: string }) => {
     setCargando(true);
@@ -211,6 +225,10 @@ export default function FicharPage() {
               automáticamente por tus fichajes de hoy. Puedes registrar la salida en una
               locación distinta a la entrada si tienes permiso para ambas.
             </p>
+            <p>
+              Cada día en Argentina comienza con un ingreso. Si no registras un egreso hoy,
+              ese ingreso queda sin cierre y mañana empezarás con un nuevo ingreso.
+            </p>
             <form onSubmit={registrar}>
               <label htmlFor="codigo">Código de 8 dígitos del punto</label>
               <input
@@ -239,17 +257,22 @@ export default function FicharPage() {
             ) : historial.length === 0 ? (
               <p>Aún no hay fichajes registrados hoy.</p>
             ) : (
-              <ol>
-                {historial.map((fichaje) => (
-                  <li key={fichaje.id}>
-                    {fichaje.movimiento} — {horaLocal(fichaje.fecha_hora_servidor)} —{' '}
-                    {fichaje.locacion_id
-                      ? locaciones[fichaje.locacion_id] ?? 'Locación'
-                      : 'Sin locación'}
-                    {fichaje.punto_id ? ` / ${puntos[fichaje.punto_id] ?? 'Punto'}` : ''}
-                  </li>
-                ))}
-              </ol>
+              <>
+                {ultimoMovimiento === 'INGRESO' && (
+                  <p role="status">Ingreso registrado; todavía no hay un egreso posterior hoy.</p>
+                )}
+                <ol>
+                  {historial.map((fichaje) => (
+                    <li key={fichaje.id}>
+                      {fichaje.movimiento} — {horaLocal(fichaje.fecha_hora_servidor)} —{' '}
+                      {fichaje.locacion_id
+                        ? locaciones[fichaje.locacion_id] ?? 'Locación'
+                        : 'Sin locación'}
+                      {fichaje.punto_id ? ` / ${puntos[fichaje.punto_id] ?? 'Punto'}` : ''}
+                    </li>
+                  ))}
+                </ol>
+              </>
             )}
             <button type="button" onClick={() => void cargarHistorial()} disabled={cargandoHistorial}>
               Actualizar historial
