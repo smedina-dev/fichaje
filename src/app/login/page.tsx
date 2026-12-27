@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { crearClienteSupabaseNavegador } from '@/lib/supabase/client';
 
@@ -11,6 +11,17 @@ export default function LoginPage() {
   const [mensaje, setMensaje] = useState('');
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+
+  useEffect(() => {
+    const errorCode = new URLSearchParams(window.location.search).get('error');
+    if (errorCode === 'profile_lookup_failed') {
+      setError('No se pudo consultar tu perfil. Intenta nuevamente o contacta al administrador.');
+    } else if (errorCode === 'profile_missing') {
+      setError('La cuenta no tiene un perfil habilitado. Contacta al administrador.');
+    } else if (errorCode === 'invalid_callback') {
+      setError('El enlace no es válido o venció. Solicita uno nuevo.');
+    }
+  }, []);
 
   async function continuarConPasskey() {
     setCargando(true);
@@ -51,8 +62,7 @@ export default function LoginPage() {
     }
   }
 
-  async function enviarEnlaceDeAlta(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function enviarEnlace(destino: 'ingresar' | 'registrar-passkey') {
     setCargando(true);
     setError('');
     setMensaje('');
@@ -61,14 +71,20 @@ export default function LoginPage() {
         email,
         options: {
           shouldCreateUser: false,
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/auth/registrar-passkey`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${
+            destino === 'ingresar' ? '/auth/continuar' : '/auth/registrar-passkey'
+          }`,
         },
       });
       if (otpError) {
         setError(otpError.message);
         return;
       }
-      setMensaje('Si la cuenta existe y está habilitada, recibirás un enlace para registrar tu Passkey.');
+      setMensaje(
+        destino === 'ingresar'
+          ? 'Si la cuenta existe, recibirás un enlace de acceso por email.'
+          : 'Si la cuenta existe y está habilitada, recibirás un enlace para registrar tu Passkey.',
+      );
     } catch {
       setError('No se pudo enviar el enlace. Intenta nuevamente.');
     } finally {
@@ -80,15 +96,12 @@ export default function LoginPage() {
     <main>
       <h1>Ingresar a Fichaje</h1>
       <section className="card">
-        <p>Usa la Passkey registrada en tu dispositivo.</p>
-        <button type="button" onClick={continuarConPasskey} disabled={cargando}>
-          {cargando ? 'Procesando...' : 'Continuar con Passkey'}
-        </button>
-      </section>
-      <section className="card">
-        <h2>Alta inicial o recuperación</h2>
-        <p>El administrador debe haber creado previamente tu cuenta.</p>
-        <form onSubmit={enviarEnlaceDeAlta}>
+        <h2>Ingresar con enlace de email</h2>
+        <p>
+          Escribe el email de una cuenta creada por el administrador. Recibirás un enlace para
+          ingresar; no necesitas Passkey ni QR para iniciar sesión.
+        </p>
+        <div>
           <label htmlFor="email">Email de la cuenta</label>
           <input
             id="email"
@@ -98,12 +111,30 @@ export default function LoginPage() {
             onChange={(event) => setEmail(event.target.value)}
             required
           />
-          <button type="submit" disabled={cargando}>
-            Enviar enlace seguro
+          <button
+            type="button"
+            onClick={() => void enviarEnlace('ingresar')}
+            disabled={cargando || !email}
+          >
+            {cargando ? 'Enviando...' : 'Enviar enlace para ingresar'}
           </button>
-        </form>
+          <button
+            type="button"
+            onClick={() => void enviarEnlace('registrar-passkey')}
+            disabled={cargando || !email}
+          >
+            Enviar enlace para registrar Passkey
+          </button>
+        </div>
         {mensaje && <p role="status">{mensaje}</p>}
         {error && <p role="alert">{error}</p>}
+      </section>
+      <section className="card">
+        <h2>Acceso con Passkey</h2>
+        <p>Si ya registraste una Passkey en este dispositivo, puedes usarla para ingresar.</p>
+        <button type="button" onClick={continuarConPasskey} disabled={cargando}>
+          {cargando ? 'Procesando...' : 'Continuar con Passkey'}
+        </button>
       </section>
     </main>
   );

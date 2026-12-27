@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { crearClienteSupabaseServidor } from '@/lib/supabase/server';
+import { AdminSections } from './AdminSections';
 
 async function cerrarSesion() {
   'use server';
@@ -55,6 +56,7 @@ export default async function AdminPage() {
           <button type="submit">Cerrar sesión</button>
         </form>
       </section>
+      <AdminSections />
     </main>
   );
 }

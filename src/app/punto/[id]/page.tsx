@@ -19,17 +19,17 @@ export default function PantallaPunto({ params }: { params: Promise<{ id: string
         method: 'POST',
       });
       const data = (await response.json()) as {
-        payload?: string;
+        qrUrl?: string;
         codigo?: string;
         expiresAt?: string;
         error?: string;
       };
-      if (!response.ok || !data.payload || !data.codigo || !data.expiresAt) {
+      if (!response.ok || !data.qrUrl || !data.codigo || !data.expiresAt) {
         throw new Error(data.error ?? 'No fue posible generar la emisión.');
       }
       setCodigo(data.codigo);
       setExpira(data.expiresAt);
-      setQr(await QRCode.toDataURL(data.payload, { width: 320, margin: 2 }));
+      setQr(await QRCode.toDataURL(data.qrUrl, { width: 320, margin: 2 }));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Error inesperado.');
     } finally {
@@ -42,8 +42,9 @@ export default function PantallaPunto({ params }: { params: Promise<{ id: string
       <h1>Punto de chequeo</h1>
       <section className="card">
         <button type="button" onClick={generar} disabled={cargando}>
-          {cargando ? 'Generando...' : 'Generar ingreso / egreso'}
+          {cargando ? 'Generando...' : 'Mostrar QR para fichar'}
         </button>
+        <p>El empleado escanea este QR con la cámara normal de su celular.</p>
         {error && <p role="alert">{error}</p>}
         {qr && (
           <>

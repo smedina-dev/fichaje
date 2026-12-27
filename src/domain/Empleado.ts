@@ -31,7 +31,8 @@ export class Empleado {
     if (this.datos.reglaPuntos.modo === 'SIN_RESTRICCION') return true;
     return (
       this.datos.reglaPuntos.locaciones.includes(locacionId) &&
-      this.datos.reglaPuntos.puntos.includes(puntoId)
+      (this.datos.reglaPuntos.puntos.length === 0 ||
+        this.datos.reglaPuntos.puntos.includes(puntoId))
     );
   }
 

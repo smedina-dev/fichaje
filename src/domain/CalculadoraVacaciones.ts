@@ -1,17 +1,77 @@
 import { Empleado } from './Empleado';
 import { Novedad } from './types';
 
+export function anioActualArgentina(): number {
+  return Number(
+    new Intl.DateTimeFormat('en', {
+      timeZone: 'America/Argentina/Buenos_Aires',
+      year: 'numeric',
+    }).format(new Date()),
+  );
+}
+
+function leerFecha(fechaIso: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) {
+    throw new Error('La fecha de ingreso no es válida.');
+  }
+  const [anio, mes, dia] = fechaIso.split('-').map(Number);
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  if (
+    fecha.getUTCFullYear() !== anio ||
+    fecha.getUTCMonth() !== mes - 1 ||
+    fecha.getUTCDate() !== dia
+  ) {
+    throw new Error('La fecha de ingreso no es válida.');
+  }
+  return fecha;
+}
+
+function sumarMeses(fecha: Date, meses: number): number {
+  const mesTotal = fecha.getUTCFullYear() * 12 + fecha.getUTCMonth() + meses;
+  const anioObjetivo = Math.floor(mesTotal / 12);
+  const mesObjetivo = mesTotal % 12;
+  const ultimoDia = new Date(Date.UTC(anioObjetivo, mesObjetivo + 1, 0)).getUTCDate();
+  return Date.UTC(
+    anioObjetivo,
+    mesObjetivo,
+    Math.min(fecha.getUTCDate(), ultimoDia),
+  );
+}
+
 export class CalculadoraVacaciones {
-  calcularDiasPorAntiguedad(fechaIngresoIso: string, hoyIso: string): number {
-    const ingreso = new Date(`${fechaIngresoIso}T12:00:00Z`);
-    const hoy = new Date(`${hoyIso}T12:00:00Z`);
-    const dias = Math.floor((hoy.getTime() - ingreso.getTime()) / 86400000);
-    const anios = dias / 365.25;
-    if (anios < 0.5) return 0;
-    if (anios < 5) return 14;
-    if (anios < 10) return 21;
-    if (anios < 20) return 28;
-    return 35;
+  tieneMenosDeSeisMeses(fechaIngresoIso: string, anioPeriodo: number): boolean {
+    if (!Number.isInteger(anioPeriodo) || anioPeriodo < 1900 || anioPeriodo > 9999) {
+      throw new Error('El año del período de vacaciones no es válido.');
+    }
+    const ingreso = leerFecha(fechaIngresoIso);
+    const finPeriodo = Date.UTC(anioPeriodo, 11, 31);
+    if (ingreso.getTime() > finPeriodo) {
+      throw new Error('La fecha de ingreso es posterior al período de vacaciones.');
+    }
+    return sumarMeses(ingreso, 6) > finPeriodo;
+  }
+
+  calcularDiasPorAntiguedad(
+    fechaIngresoIso: string,
+    anioPeriodo: number,
+    diasEfectivamenteTrabajados = 0,
+  ): number {
+    if (
+      !Number.isInteger(diasEfectivamenteTrabajados) ||
+      diasEfectivamenteTrabajados < 0
+    ) {
+      throw new Error('Los días efectivamente trabajados deben ser un entero no negativo.');
+    }
+
+    const proporcional = this.tieneMenosDeSeisMeses(fechaIngresoIso, anioPeriodo);
+    if (proporcional) return Math.floor(diasEfectivamenteTrabajados / 20);
+
+    const ingreso = leerFecha(fechaIngresoIso);
+    const finPeriodo = Date.UTC(anioPeriodo, 11, 31);
+    if (sumarMeses(ingreso, 240) < finPeriodo) return 35;
+    if (sumarMeses(ingreso, 120) < finPeriodo) return 28;
+    if (sumarMeses(ingreso, 60) < finPeriodo) return 21;
+    return 14;
   }
 
   cubrirDiaPorNovedad(novedad: Novedad, fechaIso: string): boolean {

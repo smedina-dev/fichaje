@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { crearClienteSupabaseServidor } from '@/lib/supabase/server';
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
@@ -37,15 +37,8 @@ export async function POST(
     BigInt(`0x${randomBytes(4).toString('hex')}`) % 100000000n,
   ).padStart(8, '0');
   const expires = new Date(Date.now() + punto.qr_vigencia_segundos * 1000);
-  const base = `${punto.id}.${nonce}.${expires.getTime()}`;
+  const base = `${punto.id}.${nonce}.${expires.getTime()}.${codigo}`;
   const signature = createHmac('sha256', secreto).update(base).digest('hex');
-  const payload = JSON.stringify({
-    v: 1,
-    punto: punto.id,
-    nonce,
-    exp: expires.toISOString(),
-    sig: signature,
-  });
 
   const hash = (value: string) =>
     createHash('sha256').update(value).digest('hex');
@@ -70,9 +63,21 @@ export async function POST(
     );
   }
 
+  const payload = JSON.stringify({
+    v: 1,
+    emissionId: emission.id,
+    punto: punto.id,
+    nonce,
+    exp: expires.toISOString(),
+    codigo,
+    sig: signature,
+  });
+  const qrUrl = new URL('/fichar', request.nextUrl.origin);
+  qrUrl.searchParams.set('qr', payload);
+
   return NextResponse.json({
     emissionId: emission.id,
-    payload,
+    qrUrl: qrUrl.toString(),
     codigo,
     expiresAt: expires.toISOString(),
   });

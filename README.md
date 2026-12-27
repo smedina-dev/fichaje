@@ -15,11 +15,21 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 
 1. El punto genera una emisión al pulsar el botón.
 2. Se crea un `nonce` aleatorio y un código de 8 dígitos.
-3. El payload contiene punto, nonce, expiración y HMAC-SHA256.
+3. El payload contiene punto, nonce, expiración, código y HMAC-SHA256.
 4. Solo se guardan en PostgreSQL hashes de nonce, código y firma.
-5. La lectura consume la emisión con una RPC de PostgreSQL dentro de una ventana y una sola vez.
-6. El QR y el código son equivalentes; ambos quedan ligados al punto configurado.
+5. El QR contiene el mismo código de un solo uso, firmado con HMAC; la cámara y la entrada manual consumen la misma emisión.
+6. Cada emisión queda ligada al punto y, por este, a su locación.
 7. La vigencia se lee desde `puntos_chequeo.qr_vigencia_segundos`.
+
+### Fichaje presencial
+
+- El empleado registra el código vigente del punto; el servidor asigna `INGRESO` o `EGRESO` alternando según el último evento del día en Argentina.
+- Se permiten varios pares de entrada/salida en el mismo día.
+- Cada evento guarda la locación donde se usó el código; entrada y salida pueden ocurrir en locaciones distintas si ambas están asignadas al empleado.
+- La RPC bloquea el empleado y consume la emisión junto con la inserción del fichaje, con clave de idempotencia y límite de intentos.
+- El QR es un enlace a `/fichar` con el payload firmado. El empleado lo escanea con la cámara normal del teléfono; el enlace abre la app y registra el fichaje si ya inició sesión en ese navegador.
+- La entrada manual del código corto sigue disponible como alternativa.
+- El escaneo con la cámara nativa requiere HTTPS para teléfonos; `localhost` solo funciona en el mismo dispositivo.
 
 ### Passkey/WebAuthn
 
@@ -31,9 +41,14 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 
 ### Administración de empleados
 
-- El panel requiere un perfil con rol `ADMIN`.
+- El panel requiere un perfil con rol `ADMIN` y separa la gestión en Empleados (alta o modificación), Locaciones y accesos, y Resúmenes.
 - El alta invita al empleado por email y crea su perfil, configuración remota y jornada semanal.
+- Se asignan locaciones permitidas individualmente; dentro de ellas, se admite cualquier punto activo salvo que se configure una lista explícita de puntos.
 - Los horarios se configuran por día; la tolerancia y pausa son ajustables por empleado.
+- En el alta, las vacaciones del año calendario se calculan según la antigüedad al 31 de diciembre: 14, 21, 28 o 35 días. Para menos de seis meses se cargan los días efectivamente trabajados y se computa uno cada 20 días; los días ya tomados se ingresan manualmente. El resultado se guarda en `empleados.vacaciones` sin migración adicional.
+- Los empleados existentes se editan desde su ficha desplegable: datos personales y de contacto, DNI/legajo, estado civil, grupo familiar, jornada, modalidad y saldo vacacional manual por período. Los datos de hijos quedan en una tabla con RLS; el guardado del perfil, jornada, vacaciones e hijos se realiza de forma transaccional.
+- Los resúmenes muestran la dotación por estado, las horas planificadas por semana de empleados activos y los saldos disponibles de vacaciones. No equivalen a horas efectivamente fichadas.
+- La interfaz administrativa usa una paleta oscura de negro, blanco y amarillo, con campos compactos para editar fichas existentes.
 - `SUPABASE_SERVICE_ROLE_KEY` solo se utiliza en la ruta servidor de invitaciones y nunca debe exponerse al navegador.
 
 ### Reloj e identidad
@@ -72,15 +87,16 @@ Copiar `.env.example` a `.env.local` y completar valores reales.
 
 No publiques `SUPABASE_SERVICE_ROLE_KEY` ni `PUNTO_HMAC_SECRET`.
 Las opciones del Relying Party de Passkey se configuran en Supabase Auth, no en variables de entorno.
+Configura `APP_BASE_URL` como origen público estable de la aplicación (por ejemplo, `https://fichaje-alpha.vercel.app`), nunca como URL de un deployment Preview protegido. En producción la invitación falla explícitamente si falta este origen.
 
 ## Supabase
 
-1. En **Authentication → URL Configuration**, configura el Site URL y permite los callbacks `http://localhost:3000/auth/callback` y el callback HTTPS de producción.
+1. En **Authentication → URL Configuration**, configura el Site URL y permite `http://localhost:3000/auth/callback` y `https://fichaje-alpha.vercel.app/auth/callback` (reemplaza el dominio si cambia). En **Authentication → Email Templates**, conserva `{{ .ConfirmationURL }}` como destino del enlace; no escribas una URL de Vercel manualmente.
 2. En **Authentication → Passkeys**, habilita Passkey. Para desarrollo local usa RP ID `localhost` y origen `http://localhost:3000`. En producción usa el dominio HTTPS real como RP ID y origen. Mantén estable el RP ID después de registrar credenciales.
-3. En un proyecto nuevo, ejecutar `supabase/schema.sql` en SQL Editor. Si el esquema ya está creado, ejecutar solo `supabase/migrations/20261216230000_secure_profiles_rls.sql`; no volver a ejecutar el esquema completo.
+3. En un proyecto nuevo, ejecutar `supabase/schema.sql` en SQL Editor. Si el esquema ya está creado, aplicar solo las migraciones pendientes de `supabase/migrations/` en orden; no volver a ejecutar el esquema completo. La migración `20261226211500_empleado_contacto_familia_edicion.sql` agrega columnas de contacto, la tabla protegida de hijos y la función transaccional de edición.
 4. Crear el primer usuario desde **Authentication → Users** y agregar su perfil desde SQL Editor usando el UUID de Auth, nombre, apellido y rol `ADMIN`.
-5. Configurar `SUPABASE_SERVICE_ROLE_KEY` como variable privada del servidor para permitir que el panel invite empleados.
-6. El administrador crea empleados desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado.
+5. En Vercel, configurar en el entorno **Production** `APP_BASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `PUNTO_HMAC_SECRET`; las variables Supabase públicas (`NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`) también deben corresponder al proyecto correcto. `APP_BASE_URL` debe ser el dominio público estable, no el host de Preview.
+6. El administrador crea empleados, locaciones y puntos de chequeo desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado.
 7. El usuario también puede solicitar el enlace desde `/login`; luego de registrar su Passkey, ingresa con ella.
 
 ## Desarrollo

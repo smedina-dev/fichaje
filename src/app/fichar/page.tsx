@@ -1,39 +1,264 @@
 'use client';
 
-import { useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { crearClienteSupabaseNavegador } from '@/lib/supabase/client';
+
+type FichajeDelDia = {
+  id: string;
+  movimiento: 'INGRESO' | 'EGRESO';
+  fecha_hora_servidor: string;
+  locacion_id: string | null;
+  punto_id: string | null;
+};
+
+function fechaLocalArgentina() {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const parte = (tipo: string) => partes.find((item) => item.type === tipo)?.value ?? '';
+  return `${parte('year')}-${parte('month')}-${parte('day')}`;
+}
+
+function horaLocal(fecha: string) {
+  return new Intl.DateTimeFormat('es-AR', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(new Date(fecha));
+}
+
+function esObjeto(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export default function FicharPage() {
+  const supabase = useMemo(() => crearClienteSupabaseNavegador(), []);
+  const idempotencyKey = useRef<string | null>(null);
   const [codigo, setCodigo] = useState('');
+  const [historial, setHistorial] = useState<FichajeDelDia[]>([]);
+  const [locaciones, setLocaciones] = useState<Record<string, string>>({});
+  const [puntos, setPuntos] = useState<Record<string, string>>({});
+  const [autenticado, setAutenticado] = useState<boolean | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [cargandoHistorial, setCargandoHistorial] = useState(true);
+  const [requiereLoginParaQr, setRequiereLoginParaQr] = useState(false);
   const [mensaje, setMensaje] = useState('');
+  const [error, setError] = useState('');
 
-  function enviar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setMensaje(
-      'El backend debe consumir el código una sola vez y verificar WebAuthn antes de guardar.',
-    );
+  const cargarHistorial = useCallback(async () => {
+    setCargandoHistorial(true);
+    setError('');
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError) {
+      setError('No se pudo validar la sesión.');
+      setAutenticado(false);
+      setCargandoHistorial(false);
+      return;
+    }
+    if (!user) {
+      setAutenticado(false);
+      setRequiereLoginParaQr(new URLSearchParams(window.location.search).has('qr'));
+      setHistorial([]);
+      setCargandoHistorial(false);
+      return;
+    }
+    setAutenticado(true);
+
+    const { data: fichajes, error: fichajesError } = await supabase
+      .from('fichajes')
+      .select('id,movimiento,fecha_hora_servidor,locacion_id,punto_id')
+      .eq('empleado_id', user.id)
+      .eq('fecha_local', fechaLocalArgentina())
+      .order('fecha_hora_servidor', { ascending: false })
+      .limit(30);
+
+    if (fichajesError) {
+      setError(`No se pudo cargar el historial de hoy: ${fichajesError.message}`);
+      setCargandoHistorial(false);
+      return;
+    }
+
+    const registros = fichajes ?? [];
+    setHistorial(registros);
+    const locacionIds = [...new Set(registros.flatMap((item) => item.locacion_id ?? []))];
+    const puntoIds = [...new Set(registros.flatMap((item) => item.punto_id ?? []))];
+
+    if (locacionIds.length > 0) {
+      const { data, error: locacionesError } = await supabase
+        .from('locaciones')
+        .select('id,nombre')
+        .in('id', locacionIds);
+      if (locacionesError) {
+        setError(`No se pudieron cargar los nombres de locaciones: ${locacionesError.message}`);
+      } else {
+        setLocaciones(Object.fromEntries((data ?? []).map((item) => [item.id, item.nombre])));
+      }
+    }
+
+    if (puntoIds.length > 0) {
+      const { data, error: puntosError } = await supabase
+        .from('puntos_chequeo')
+        .select('id,nombre')
+        .in('id', puntoIds);
+      if (puntosError) {
+        setError(`No se pudieron cargar los nombres de puntos: ${puntosError.message}`);
+      } else {
+        setPuntos(Object.fromEntries((data ?? []).map((item) => [item.id, item.nombre])));
+      }
+    }
+    setCargandoHistorial(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    void cargarHistorial();
+  }, [cargarHistorial]);
+
+  const enviarFichaje = useCallback(async (params: { codigo?: string; qrPayload?: string }) => {
+    setCargando(true);
+    setError('');
+    setMensaje('');
+    idempotencyKey.current ??= crypto.randomUUID();
+
+    try {
+      const response = await fetch('/api/fichajes/presencial', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(params.qrPayload
+            ? { qr_payload: params.qrPayload }
+            : { codigo: params.codigo }),
+          idempotency_key: idempotencyKey.current,
+        }),
+      });
+      const result: unknown = await response.json();
+      const errorRespuesta =
+        esObjeto(result) && typeof result.error === 'string'
+          ? result.error
+          : undefined;
+      if (!response.ok) {
+        idempotencyKey.current = null;
+        setError(errorRespuesta ?? 'No se pudo registrar el fichaje.');
+        return;
+      }
+
+      const movimiento =
+        esObjeto(result) && (result.movimiento === 'INGRESO' || result.movimiento === 'EGRESO')
+          ? result.movimiento
+          : 'fichaje';
+      idempotencyKey.current = null;
+      setCodigo('');
+      setMensaje(`Se registró el ${movimiento.toLowerCase()} en el punto asociado al código.`);
+      await cargarHistorial();
+    } catch {
+      setError('No se pudo conectar con el servidor. Puedes reintentar sin duplicar el fichaje.');
+    } finally {
+      setCargando(false);
+    }
+  }, [cargarHistorial]);
+
+  const qrProcesado = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (autenticado !== true) return;
+    const url = new URL(window.location.href);
+    const qrPayload = url.searchParams.get('qr');
+    if (!qrPayload || qrProcesado.current === qrPayload) return;
+
+    qrProcesado.current = qrPayload;
+    url.searchParams.delete('qr');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    void enviarFichaje({ qrPayload });
+  }, [autenticado, enviarFichaje]);
+
+  async function registrar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await enviarFichaje({ codigo });
   }
+
+  const ultimoMovimiento = historial[0]?.movimiento;
+  const movimientoEsperado = ultimoMovimiento === 'INGRESO' ? 'EGRESO' : 'INGRESO';
 
   return (
     <main>
       <h1>Fichar</h1>
+      {autenticado === false ? (
+        <section className="card">
+          <p>
+            {requiereLoginParaQr
+              ? 'Inicia sesión en este navegador y luego vuelve a escanear el QR del punto.'
+              : 'Inicia sesión con tu Passkey o con un enlace de email para fichar.'}
+          </p>
+          <a href="/login">Ir a iniciar sesión</a>
+        </section>
+      ) : (
+        <>
+          <section className="card">
+            <h2>Fichaje presencial</h2>
+            <p>
+              Escanea el QR que se muestra en el punto con la cámara normal de tu celular.
+              Al abrirse esta página, el fichaje se registra automáticamente. También puedes
+              introducir manualmente el código.
+            </p>
+            <p>
+              El próximo movimiento será <strong>{movimientoEsperado}</strong>, determinado
+              automáticamente por tus fichajes de hoy. Puedes registrar la salida en una
+              locación distinta a la entrada si tienes permiso para ambas.
+            </p>
+            <form onSubmit={registrar}>
+              <label htmlFor="codigo">Código de 8 dígitos del punto</label>
+              <input
+                id="codigo"
+                value={codigo}
+                onChange={(event) => setCodigo(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{8}"
+                minLength={8}
+                maxLength={8}
+                required
+              />
+              <button type="submit" disabled={cargando || codigo.length !== 8}>
+                {cargando ? 'Registrando...' : `Registrar ${movimientoEsperado.toLowerCase()}`}
+              </button>
+            </form>
+            {mensaje && <p role="status">{mensaje}</p>}
+            {error && <p role="alert">{error}</p>}
+          </section>
+
+          <section className="card">
+            <h2>Mis fichajes de hoy</h2>
+            {cargandoHistorial ? (
+              <p>Cargando...</p>
+            ) : historial.length === 0 ? (
+              <p>Aún no hay fichajes registrados hoy.</p>
+            ) : (
+              <ol>
+                {historial.map((fichaje) => (
+                  <li key={fichaje.id}>
+                    {fichaje.movimiento} — {horaLocal(fichaje.fecha_hora_servidor)} —{' '}
+                    {fichaje.locacion_id
+                      ? locaciones[fichaje.locacion_id] ?? 'Locación'
+                      : 'Sin locación'}
+                    {fichaje.punto_id ? ` / ${puntos[fichaje.punto_id] ?? 'Punto'}` : ''}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <button type="button" onClick={() => void cargarHistorial()} disabled={cargandoHistorial}>
+              Actualizar historial
+            </button>
+          </section>
+        </>
+      )}
       <section className="card">
-        <form onSubmit={enviar}>
-          <label htmlFor="codigo">Código alternativo</label>
-          <input
-            id="codigo"
-            value={codigo}
-            onChange={(event) => setCodigo(event.target.value)}
-            inputMode="numeric"
-            pattern="[0-9]{8}"
-            required
-          />
-          <button type="submit">Continuar con Passkey</button>
-        </form>
-        {mensaje && <p>{mensaje}</p>}
-      </section>
-      <section className="card">
-        <h2>Mis fichajes</h2>
-        <p>Las horas extra remotas aprobadas se muestran solo al cierre.</p>
+        <p>El horario oficial se registra con la hora del servidor en Argentina.</p>
       </section>
     </main>
   );

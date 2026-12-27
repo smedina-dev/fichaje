@@ -6,6 +6,20 @@ create table public.profiles (
   apellido text not null,
   dni text,
   domicilio_real text,
+  telefono text,
+  estado_civil text
+    check (
+      estado_civil is null
+      or estado_civil in (
+        'SOLTERO',
+        'CASADO',
+        'DIVORCIADO',
+        'SEPARADO',
+        'VIUDO',
+        'UNION_CONVIVENCIAL',
+        'OTRO'
+      )
+    ),
   fecha_ingreso date,
   estado text not null default 'ACTIVO'
     check (estado in ('ACTIVO', 'INACTIVO', 'LICENCIA')),
@@ -65,6 +79,17 @@ create table public.empleados (
   updated_at timestamptz not null default now()
 );
 
+create table public.hijos_empleado (
+  id uuid primary key default gen_random_uuid(),
+  empleado_id uuid not null references public.empleados(id) on delete cascade,
+  nombre text not null,
+  fecha_nacimiento date not null,
+  created_at timestamptz not null default now()
+);
+
+create index hijos_empleado_empleado_fecha_idx
+  on public.hijos_empleado(empleado_id, fecha_nacimiento);
+
 create table public.passkey_credenciales (
   id uuid primary key default gen_random_uuid(),
   empleado_id uuid not null references public.empleados(id) on delete cascade,
@@ -97,7 +122,7 @@ create table public.emisiones_punto (
   signature_hash text not null,
   expires_at timestamptz not null,
   consumed_at timestamptz,
-  created_by uuid references public.empleados(id),
+  created_by uuid references public.profiles(id),
   created_at timestamptz not null default now(),
   unique (nonce_hash)
 );
@@ -147,6 +172,15 @@ create trigger fichajes_definir_fecha_local
 
 create index fichajes_empleado_fecha_idx
   on public.fichajes(empleado_id, fecha_hora_servidor);
+
+create table public.fichaje_intentos_codigo (
+  usuario_id uuid not null references auth.users(id) on delete cascade,
+  ventana timestamptz not null,
+  intentos integer not null default 0 check (intentos >= 0),
+  primary key (usuario_id, ventana)
+);
+create index fichaje_intentos_codigo_ventana_idx
+  on public.fichaje_intentos_codigo(ventana);
 
 create table public.novedades (
   id uuid primary key default gen_random_uuid(),
@@ -215,15 +249,156 @@ as $$
   );
 $$;
 
+create or replace function public.admin_actualizar_empleado(
+  p_empleado_id uuid,
+  p_perfil jsonb,
+  p_empleado jsonb,
+  p_jornada jsonb,
+  p_hijos jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public, auth, pg_temp
+as $$
+declare
+  v_jornada_id uuid;
+  v_dias smallint[];
+  v_dia_count integer;
+  v_dia_unico_count integer;
+  v_hora_ingreso time;
+  v_hora_salida time;
+  v_horas_semanales numeric(5,2);
+  v_horarios jsonb;
+begin
+  if auth.uid() is null or not public.es_admin() then
+    raise exception 'Se requiere rol administrador.' using errcode = '42501';
+  end if;
+  if jsonb_typeof(p_perfil) is distinct from 'object'
+    or jsonb_typeof(p_empleado) is distinct from 'object'
+    or jsonb_typeof(p_jornada) is distinct from 'object'
+    or jsonb_typeof(p_hijos) is distinct from 'array' then
+    raise exception 'Datos de empleado inválidos.' using errcode = '22023';
+  end if;
+
+  v_horarios := p_jornada -> 'horarios_semanales';
+  if jsonb_typeof(v_horarios) is distinct from 'array'
+    or jsonb_array_length(v_horarios) = 0
+    or jsonb_array_length(p_hijos) > 50 then
+    raise exception 'La jornada o los datos familiares no son válidos.' using errcode = '22023';
+  end if;
+
+  select
+    count(*),
+    count(distinct (horario ->> 'dia_semana')::integer),
+    array_agg((horario ->> 'dia_semana')::smallint order by (horario ->> 'dia_semana')::integer)
+  into v_dia_count, v_dia_unico_count, v_dias
+  from jsonb_array_elements(v_horarios) as items(horario);
+
+  if v_dia_count <> v_dia_unico_count
+    or exists (
+      select 1
+      from jsonb_array_elements(v_horarios) as items(horario)
+      where (horario ->> 'dia_semana')::integer not between 1 and 7
+        or (horario ->> 'hora_salida')::time <= (horario ->> 'hora_ingreso')::time
+        or (horario ->> 'descanso_minutos')::integer < 0
+        or (horario ->> 'descanso_minutos')::integer >= extract(
+          epoch from (
+            (horario ->> 'hora_salida')::time -
+            (horario ->> 'hora_ingreso')::time
+          )
+        ) / 60
+    ) then
+    raise exception 'La jornada contiene días u horarios inválidos.' using errcode = '22023';
+  end if;
+
+  select
+    (horario ->> 'hora_ingreso')::time,
+    (horario ->> 'hora_salida')::time
+  into v_hora_ingreso, v_hora_salida
+  from jsonb_array_elements(v_horarios) as items(horario)
+  order by (horario ->> 'dia_semana')::integer
+  limit 1;
+
+  select round(
+    sum(
+      extract(
+        epoch from (
+          (horario ->> 'hora_salida')::time -
+          (horario ->> 'hora_ingreso')::time
+        )
+      ) / 60 - (horario ->> 'descanso_minutos')::integer
+    ) / 60,
+    2
+  )
+  into v_horas_semanales
+  from jsonb_array_elements(v_horarios) as items(horario);
+
+  select jornada_id
+  into v_jornada_id
+  from public.empleados
+  where id = p_empleado_id
+  for update;
+  if not found or v_jornada_id is null then
+    raise exception 'No se encontró la jornada del empleado.' using errcode = 'P0002';
+  end if;
+
+  update public.profiles
+  set nombre = p_perfil ->> 'nombre',
+      apellido = p_perfil ->> 'apellido',
+      dni = nullif(p_perfil ->> 'dni', ''),
+      domicilio_real = nullif(p_perfil ->> 'domicilio_real', ''),
+      telefono = nullif(p_perfil ->> 'telefono', ''),
+      estado_civil = nullif(p_perfil ->> 'estado_civil', ''),
+      fecha_ingreso = (p_perfil ->> 'fecha_ingreso')::date,
+      estado = p_perfil ->> 'estado',
+      updated_at = now()
+  where id = p_empleado_id;
+  if not found then
+    raise exception 'No se encontró el perfil del empleado.' using errcode = 'P0002';
+  end if;
+
+  update public.empleados
+  set politica_remota = p_empleado ->> 'politica_remota',
+      permite_extras_remotas = (p_empleado ->> 'permite_extras_remotas')::boolean,
+      vacaciones = p_empleado -> 'vacaciones',
+      updated_at = now()
+  where id = p_empleado_id;
+
+  update public.jornadas
+  set horario_ingreso = v_hora_ingreso,
+      horario_salida = v_hora_salida,
+      tolerancia_llegada_minutos =
+        (p_jornada ->> 'tolerancia_llegada_minutos')::integer,
+      dias_laborables = v_dias,
+      horas_semanales = v_horas_semanales,
+      configuracion = coalesce(configuracion, '{}'::jsonb)
+        || jsonb_build_object('horarios_semanales', v_horarios)
+  where id = v_jornada_id;
+
+  delete from public.hijos_empleado
+  where empleado_id = p_empleado_id;
+
+  insert into public.hijos_empleado (empleado_id, nombre, fecha_nacimiento)
+  select p_empleado_id, hijo ->> 'nombre', (hijo ->> 'fecha_nacimiento')::date
+  from jsonb_array_elements(p_hijos) as items(hijo);
+end;
+$$;
+
+revoke all on function public.admin_actualizar_empleado(uuid, jsonb, jsonb, jsonb, jsonb) from public;
+grant execute on function public.admin_actualizar_empleado(uuid, jsonb, jsonb, jsonb, jsonb) to authenticated;
+
 alter table public.profiles enable row level security;
 alter table public.locaciones enable row level security;
 alter table public.puntos_chequeo enable row level security;
 alter table public.jornadas enable row level security;
 alter table public.empleados enable row level security;
+alter table public.hijos_empleado enable row level security;
 alter table public.passkey_credenciales enable row level security;
 alter table public.web_authn_challenges enable row level security;
 alter table public.emisiones_punto enable row level security;
 alter table public.fichajes enable row level security;
+alter table public.fichaje_intentos_codigo enable row level security;
 alter table public.novedades enable row level security;
 alter table public.correcciones_fichaje enable row level security;
 alter table public.cierres_mensuales enable row level security;
@@ -250,6 +425,11 @@ create policy jornadas_admin on public.jornadas
 create policy empleados_self_admin on public.empleados
   for select using (id = auth.uid() or es_admin());
 create policy empleados_admin_write on public.empleados
+  for all using (es_admin()) with check (es_admin());
+
+create policy hijos_empleado_self_select on public.hijos_empleado
+  for select using (empleado_id = auth.uid() or es_admin());
+create policy hijos_empleado_admin_write on public.hijos_empleado
   for all using (es_admin()) with check (es_admin());
 
 create policy passkey_self_admin on public.passkey_credenciales
@@ -340,3 +520,195 @@ $$;
 
 revoke all on function public.consumir_emision_punto(uuid, text, text) from public;
 grant execute on function public.consumir_emision_punto(uuid, text, text) to authenticated;
+
+create or replace function public.registrar_fichaje_por_codigo(
+  p_codigo text,
+  p_idempotency_key uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, extensions, public, pg_temp
+as $$
+declare
+  v_usuario uuid := auth.uid();
+  v_estado text;
+  v_regla jsonb;
+  v_codigo_hash text;
+  v_ventana timestamptz;
+  v_intentos integer;
+  v_emisiones integer;
+  v_emision_id uuid;
+  v_punto_id uuid;
+  v_locacion_id uuid;
+  v_expira timestamptz;
+  v_ultimo_movimiento text;
+  v_movimiento text;
+  v_ahora timestamptz;
+  v_fichaje public.fichajes%rowtype;
+  v_puntos_permitidos jsonb;
+begin
+  if v_usuario is null then
+    return jsonb_build_object('ok', false, 'status', 401, 'error', 'No autenticado.');
+  end if;
+
+  if p_idempotency_key is null then
+    return jsonb_build_object('ok', false, 'status', 400, 'error', 'Falta la clave de idempotencia.');
+  end if;
+
+  select e.regla_puntos, p.estado
+  into v_regla, v_estado
+  from public.empleados e
+  join public.profiles p on p.id = e.id
+  where e.id = v_usuario
+  for update of e;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'status', 403, 'error', 'El usuario no tiene un perfil de empleado habilitado.');
+  end if;
+  if v_estado <> 'ACTIVO' then
+    return jsonb_build_object('ok', false, 'status', 403, 'error', 'El perfil del empleado no está activo.');
+  end if;
+
+  select f.*
+  into v_fichaje
+  from public.fichajes f
+  where f.empleado_id = v_usuario
+    and f.idempotency_key = p_idempotency_key::text;
+  if found then
+    return jsonb_build_object(
+      'ok', true,
+      'id', v_fichaje.id,
+      'movimiento', v_fichaje.movimiento,
+      'fecha_hora_servidor', v_fichaje.fecha_hora_servidor,
+      'locacion_id', v_fichaje.locacion_id,
+      'punto_id', v_fichaje.punto_id,
+      'repetido', true
+    );
+  end if;
+
+  v_ahora := clock_timestamp();
+  v_ventana := date_trunc('minute', v_ahora);
+  delete from public.fichaje_intentos_codigo
+  where ventana < v_ventana - interval '10 minutes';
+
+  insert into public.fichaje_intentos_codigo (usuario_id, ventana, intentos)
+  values (v_usuario, v_ventana, 1)
+  on conflict (usuario_id, ventana)
+  do update set intentos = public.fichaje_intentos_codigo.intentos + 1
+  returning intentos into v_intentos;
+
+  if v_intentos > 8 then
+    return jsonb_build_object('ok', false, 'status', 429, 'error', 'Demasiados intentos. Espera un minuto e inténtalo nuevamente.');
+  end if;
+
+  if p_codigo is null or p_codigo !~ '^[0-9]{8}$' then
+    return jsonb_build_object('ok', false, 'status', 400, 'error', 'El código debe tener 8 dígitos.');
+  end if;
+
+  v_codigo_hash := encode(digest(p_codigo, 'sha256'), 'hex');
+  select count(*)
+  into v_emisiones
+  from public.emisiones_punto em
+  join public.puntos_chequeo pc on pc.id = em.punto_id and pc.activo
+  join public.locaciones l on l.id = pc.locacion_id and l.activa
+  where em.codigo_hash = v_codigo_hash
+    and em.consumed_at is null
+    and em.expires_at > v_ahora;
+
+  if v_emisiones = 0 then
+    return jsonb_build_object('ok', false, 'status', 400, 'error', 'Código inválido, vencido o ya utilizado.');
+  end if;
+  if v_emisiones > 1 then
+    return jsonb_build_object('ok', false, 'status', 409, 'error', 'El código no es único. Solicita una nueva emisión.');
+  end if;
+
+  select em.id, pc.id, pc.locacion_id, em.expires_at
+  into v_emision_id, v_punto_id, v_locacion_id, v_expira
+  from public.emisiones_punto em
+  join public.puntos_chequeo pc on pc.id = em.punto_id and pc.activo
+  join public.locaciones l on l.id = pc.locacion_id and l.activa
+  where em.codigo_hash = v_codigo_hash
+    and em.consumed_at is null
+    and em.expires_at > v_ahora
+  for update of em;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'status', 400, 'error', 'Código inválido, vencido o ya utilizado.');
+  end if;
+  v_ahora := clock_timestamp();
+  if v_expira <= v_ahora then
+    return jsonb_build_object('ok', false, 'status', 400, 'error', 'Código inválido, vencido o ya utilizado.');
+  end if;
+
+  if coalesce(v_regla ->> 'modo', 'RESTRINGIDO') <> 'SIN_RESTRICCION' then
+    if not coalesce((v_regla -> 'locaciones') ? v_locacion_id::text, false) then
+      return jsonb_build_object('ok', false, 'status', 403, 'error', 'No tienes permiso para fichar en esta locación.');
+    end if;
+
+    v_puntos_permitidos := coalesce(v_regla -> 'puntos', '[]'::jsonb);
+    if jsonb_typeof(v_puntos_permitidos) <> 'array' then
+      return jsonb_build_object('ok', false, 'status', 403, 'error', 'La configuración de puntos del empleado no es válida.');
+    end if;
+    if jsonb_array_length(v_puntos_permitidos) > 0
+      and not (v_puntos_permitidos ? v_punto_id::text) then
+      return jsonb_build_object('ok', false, 'status', 403, 'error', 'No tienes permiso para fichar en este punto.');
+    end if;
+  end if;
+
+  select f.movimiento
+  into v_ultimo_movimiento
+  from public.fichajes f
+  where f.empleado_id = v_usuario
+    and f.fecha_local = to_char(
+      v_ahora at time zone 'America/Argentina/Buenos_Aires',
+      'YYYY-MM-DD'
+    )
+  order by f.fecha_hora_servidor desc, f.created_at desc, f.id desc
+  limit 1;
+
+  v_movimiento := case
+    when v_ultimo_movimiento = 'INGRESO' then 'EGRESO'
+    else 'INGRESO'
+  end;
+
+  update public.emisiones_punto
+  set consumed_at = v_ahora
+  where id = v_emision_id;
+
+  insert into public.fichajes (
+    empleado_id,
+    movimiento,
+    modalidad,
+    locacion_id,
+    punto_id,
+    fecha_hora_servidor,
+    emission_id,
+    idempotency_key
+  )
+  values (
+    v_usuario,
+    v_movimiento,
+    'PRESENCIAL',
+    v_locacion_id,
+    v_punto_id,
+    v_ahora,
+    v_emision_id,
+    p_idempotency_key::text
+  )
+  returning * into v_fichaje;
+
+  return jsonb_build_object(
+    'ok', true,
+    'id', v_fichaje.id,
+    'movimiento', v_fichaje.movimiento,
+    'fecha_hora_servidor', v_fichaje.fecha_hora_servidor,
+    'locacion_id', v_fichaje.locacion_id,
+    'punto_id', v_fichaje.punto_id,
+    'repetido', false
+  );
+end;
+$$;
+
+revoke all on function public.registrar_fichaje_por_codigo(text, uuid) from public;
+grant execute on function public.registrar_fichaje_por_codigo(text, uuid) to authenticated;
