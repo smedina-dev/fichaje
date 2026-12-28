@@ -43,11 +43,15 @@ export default function FicharPage() {
   const [locaciones, setLocaciones] = useState<Record<string, string>>({});
   const [puntos, setPuntos] = useState<Record<string, string>>({});
   const [autenticado, setAutenticado] = useState<boolean | null>(null);
+  const [qrPayload, setQrPayload] = useState('');
   const [cargando, setCargando] = useState(false);
   const [cargandoHistorial, setCargandoHistorial] = useState(true);
-  const [requiereLoginParaQr, setRequiereLoginParaQr] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setQrPayload(new URLSearchParams(window.location.search).get('qr') ?? '');
+  }, []);
 
   const cargarHistorial = useCallback(async () => {
     setCargandoHistorial(true);
@@ -65,7 +69,6 @@ export default function FicharPage() {
     }
     if (!user) {
       setAutenticado(false);
-      setRequiereLoginParaQr(new URLSearchParams(window.location.search).has('qr'));
       setHistorial([]);
       setCargandoHistorial(false);
       return;
@@ -141,6 +144,21 @@ export default function FicharPage() {
     idempotencyKey.current ??= crypto.randomUUID();
 
     try {
+      const { data: authData, error: authError } = await supabase.auth.signInWithPasskey();
+      if (authError) {
+        idempotencyKey.current = null;
+        setError(
+          `No se pudo confirmar con Passkey. Si es tu primer uso, ingresa con el enlace de email y registra una Passkey. ${authError.message}`,
+        );
+        return;
+      }
+      if (!authData.user || !authData.session) {
+        idempotencyKey.current = null;
+        setError('No se pudo confirmar la identidad con Passkey.');
+        return;
+      }
+
+      setAutenticado(true);
       const response = await fetch('/api/fichajes/presencial', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -169,6 +187,12 @@ export default function FicharPage() {
       idempotencyKey.current = null;
       setCodigo('');
       setMensaje(`Se registró el ${movimiento.toLowerCase()} en el punto asociado al código.`);
+      if (params.qrPayload) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('qr');
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        setQrPayload('');
+      }
       await cargarHistorial();
     } catch {
       setError('No se pudo conectar con el servidor. Puedes reintentar sin duplicar el fichaje.');
@@ -176,20 +200,6 @@ export default function FicharPage() {
       setCargando(false);
     }
   }, [cargarHistorial]);
-
-  const qrProcesado = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (autenticado !== true) return;
-    const url = new URL(window.location.href);
-    const qrPayload = url.searchParams.get('qr');
-    if (!qrPayload || qrProcesado.current === qrPayload) return;
-
-    qrProcesado.current = qrPayload;
-    url.searchParams.delete('qr');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-    void enviarFichaje({ qrPayload });
-  }, [autenticado, enviarFichaje]);
 
   async function registrar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,82 +212,108 @@ export default function FicharPage() {
   return (
     <main>
       <h1>Fichar</h1>
-      {autenticado === false ? (
+      {qrPayload ? (
         <section className="card">
+          <h2>Confirmar fichaje</h2>
           <p>
-            {requiereLoginParaQr
-              ? 'Inicia sesión en este navegador y luego vuelve a escanear el QR del punto.'
-              : 'Inicia sesión con tu Passkey o con un enlace de email para fichar.'}
+            La página conserva el QR mientras confirmas tu identidad. Usa la Passkey registrada
+            en tu cuenta; si el QR vence, escanea el nuevo que muestra el punto.
           </p>
-          <a href="/login">Ir a iniciar sesión</a>
+          <button
+            type="button"
+            onClick={() => void enviarFichaje({ qrPayload })}
+            disabled={cargando}
+          >
+            {cargando ? 'Validando y registrando...' : 'Confirmar con Passkey y fichar'}
+          </button>
+          {mensaje && <p role="status">{mensaje}</p>}
+          {error && <p role="alert">{error}</p>}
+          <p>
+            ¿Todavía no registraste una Passkey?{' '}
+            <a href="/login">Solicita el enlace de email para registrarla</a>; luego escanea un QR
+            vigente.
+          </p>
         </section>
       ) : (
         <>
-          <section className="card">
-            <h2>Fichaje presencial</h2>
-            <p>
-              Escanea el QR que se muestra en el punto con la cámara normal de tu celular.
-              Al abrirse esta página, el fichaje se registra automáticamente. También puedes
-              introducir manualmente el código.
-            </p>
-            <p>
-              El próximo movimiento será <strong>{movimientoEsperado}</strong>, determinado
-              automáticamente por tus fichajes de hoy. Puedes registrar la salida en una
-              locación distinta a la entrada si tienes permiso para ambas.
-            </p>
-            <p>
-              Cada día en Argentina comienza con un ingreso. Si no registras un egreso hoy,
-              ese ingreso queda sin cierre y mañana empezarás con un nuevo ingreso.
-            </p>
-            <form onSubmit={registrar}>
-              <label htmlFor="codigo">Código de 8 dígitos del punto</label>
-              <input
-                id="codigo"
-                value={codigo}
-                onChange={(event) => setCodigo(event.target.value.replace(/\D/g, '').slice(0, 8))}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{8}"
-                minLength={8}
-                maxLength={8}
-                required
-              />
-              <button type="submit" disabled={cargando || codigo.length !== 8}>
-                {cargando ? 'Registrando...' : `Registrar ${movimientoEsperado.toLowerCase()}`}
-              </button>
-            </form>
-            {mensaje && <p role="status">{mensaje}</p>}
-            {error && <p role="alert">{error}</p>}
-          </section>
+          {autenticado === true ? (
+            <>
+              <section className="card">
+                <h2>Fichaje presencial</h2>
+                <p>
+                  Escanea el QR del punto o introduce manualmente el código. Cada fichaje requiere
+                  confirmar tu identidad con Passkey.
+                </p>
+                <p>
+                  El próximo movimiento será <strong>{movimientoEsperado}</strong>, determinado
+                  automáticamente por tus fichajes de hoy.
+                </p>
+                <form onSubmit={registrar}>
+                  <label htmlFor="codigo">Código de 8 dígitos del punto</label>
+                  <input
+                    id="codigo"
+                    value={codigo}
+                    onChange={(event) =>
+                      setCodigo(event.target.value.replace(/\D/g, '').slice(0, 8))
+                    }
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{8}"
+                    minLength={8}
+                    maxLength={8}
+                    required
+                  />
+                  <button type="submit" disabled={cargando || codigo.length !== 8}>
+                    {cargando
+                      ? 'Validando y registrando...'
+                      : `Confirmar con Passkey y registrar ${movimientoEsperado.toLowerCase()}`}
+                  </button>
+                </form>
+                {mensaje && <p role="status">{mensaje}</p>}
+                {error && <p role="alert">{error}</p>}
+                <p>
+                  ¿Primera vez? <a href="/login">Solicita el enlace de email para registrar tu Passkey</a>.
+                </p>
+              </section>
 
-          <section className="card">
-            <h2>Mis fichajes de hoy</h2>
-            {cargandoHistorial ? (
-              <p>Cargando...</p>
-            ) : historial.length === 0 ? (
-              <p>Aún no hay fichajes registrados hoy.</p>
-            ) : (
-              <>
-                {ultimoMovimiento === 'INGRESO' && (
-                  <p role="status">Ingreso registrado; todavía no hay un egreso posterior hoy.</p>
+              <section className="card">
+                <h2>Mis fichajes de hoy</h2>
+                {cargandoHistorial ? (
+                  <p>Cargando...</p>
+                ) : historial.length === 0 ? (
+                  <p>Aún no hay fichajes registrados hoy.</p>
+                ) : (
+                  <ol>
+                    {historial.map((fichaje) => (
+                      <li key={fichaje.id}>
+                        {fichaje.movimiento} — {horaLocal(fichaje.fecha_hora_servidor)} —{' '}
+                        {fichaje.locacion_id
+                          ? locaciones[fichaje.locacion_id] ?? 'Locación'
+                          : 'Sin locación'}
+                        {fichaje.punto_id ? ` / ${puntos[fichaje.punto_id] ?? 'Punto'}` : ''}
+                      </li>
+                    ))}
+                  </ol>
                 )}
-                <ol>
-                  {historial.map((fichaje) => (
-                    <li key={fichaje.id}>
-                      {fichaje.movimiento} — {horaLocal(fichaje.fecha_hora_servidor)} —{' '}
-                      {fichaje.locacion_id
-                        ? locaciones[fichaje.locacion_id] ?? 'Locación'
-                        : 'Sin locación'}
-                      {fichaje.punto_id ? ` / ${puntos[fichaje.punto_id] ?? 'Punto'}` : ''}
-                    </li>
-                  ))}
-                </ol>
-              </>
-            )}
-            <button type="button" onClick={() => void cargarHistorial()} disabled={cargandoHistorial}>
-              Actualizar historial
-            </button>
-          </section>
+                <button
+                  type="button"
+                  onClick={() => void cargarHistorial()}
+                  disabled={cargandoHistorial}
+                >
+                  Actualizar historial
+                </button>
+              </section>
+            </>
+          ) : (
+            <section className="card">
+              <p>
+                {autenticado === null
+                  ? 'Verificando tu cuenta...'
+                  : 'Inicia sesión con el enlace de email y registra tu Passkey para fichar.'}
+              </p>
+              {autenticado === false && <a href="/login">Ingresar o registrar Passkey</a>}
+            </section>
+          )}
         </>
       )}
       <section className="card">

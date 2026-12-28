@@ -30,7 +30,7 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 - Se permiten varios pares de entrada/salida en el mismo día.
 - Cada evento guarda la locación donde se usó el código; entrada y salida pueden ocurrir en locaciones distintas si ambas están asignadas al empleado.
 - La RPC bloquea el empleado y consume la emisión junto con la inserción del fichaje, con clave de idempotencia y límite de intentos.
-- El QR es un enlace a `/fichar` con el payload firmado. El empleado lo escanea con la cámara normal del teléfono; el enlace abre la app y registra el fichaje si ya inició sesión en ese navegador.
+- El QR es un enlace a `/fichar` con el payload firmado. El empleado lo escanea con la cámara normal del teléfono; la página conserva el QR mientras confirma el fichaje con Passkey.
 - La entrada manual del código corto sigue disponible como alternativa.
 - El escaneo con la cámara nativa requiere HTTPS para teléfonos; `localhost` solo funciona en el mismo dispositivo.
 
@@ -38,7 +38,8 @@ Aplicación PWA para registrar fichajes presenciales en dos locaciones y fichaje
 
 - El inicio y registro usan Passkeys de Supabase Auth; el SDK requerido es `@supabase/supabase-js` 2.105 o superior.
 - Cada empleado debe existir y tener el email confirmado en Supabase Auth antes de registrar su Passkey.
-- El primer acceso usa un enlace de email; después el usuario puede ingresar con su Passkey.
+- El primer acceso usa el enlace de invitación por email para confirmar la cuenta y registrar una Passkey.
+- Cada fichaje, tanto por QR como por código manual, requiere una autenticación Passkey reciente; una sesión iniciada solo con email no autoriza el fichaje.
 - La clave privada y la biometría permanecen en el dispositivo del empleado.
 - Las tablas `passkey_credenciales` y `web_authn_challenges` pertenecen al diseño inicial y no participan en el flujo actual de Supabase Auth.
 
@@ -100,7 +101,7 @@ Configura `APP_BASE_URL` como origen público estable de la aplicación (por eje
 4. Crear el primer usuario desde **Authentication → Users** y agregar su perfil desde SQL Editor usando el UUID de Auth, nombre, apellido y rol `ADMIN`.
 5. En Vercel, configurar en el entorno **Production** `APP_BASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `PUNTO_HMAC_SECRET`; las variables Supabase públicas (`NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`) también deben corresponder al proyecto correcto. `APP_BASE_URL` debe ser el dominio público estable, no el host de Preview.
 6. El administrador crea empleados, locaciones y puntos de chequeo desde `/admin`; cada invitación lleva al alta de Passkey en el teléfono del empleado. En **Locaciones y accesos → Puntos de chequeo y QR**, abre la pantalla `/punto/{id}` correspondiente y déjala en el dispositivo compartido: el QR se emite sin iniciar sesión, se renueva al confirmarse un fichaje y vence como respaldo. El kiosco permite elegir fondo oscuro o blanco y guarda esa preferencia en el navegador. Usa un perfil de navegador dedicado, sin una sesión administrativa guardada, y muestra la pantalla solo en el punto físico al que corresponde. El servidor sigue determinando INGRESO/EGRESO según el último fichaje del empleado.
-7. El usuario también puede solicitar el enlace desde `/login`; luego de registrar su Passkey, ingresa con ella.
+7. El empleado puede solicitar un enlace desde `/login` para ingresar o registrar su Passkey. Para fichar, escanea el QR y confirma cada intento con la Passkey; si todavía no tiene una registrada, debe completar el alta y volver a escanear un QR vigente.
 
 ## Desarrollo
 

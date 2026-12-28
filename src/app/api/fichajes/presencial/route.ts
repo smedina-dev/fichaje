@@ -10,6 +10,37 @@ const uuidV4 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const hexSha256 = /^[0-9a-f]{64}$/i;
 const nonceFormato = /^[A-Za-z0-9_-]{20,32}$/;
+const edadMaximaPasskeySegundos = 120;
+const metodosPasskey = new Set(['passkey', 'webauthn', 'mfa/webauthn']);
+
+function tienePasskeyReciente(claims: unknown) {
+  if (!esObjeto(claims) || !Array.isArray(claims.amr)) {
+    return false;
+  }
+
+  const authTime = typeof claims.auth_time === 'number' ? claims.auth_time : null;
+  const ahora = Math.floor(Date.now() / 1000);
+
+  return claims.amr.some((entry) => {
+    const metodo =
+      typeof entry === 'string'
+        ? entry
+        : esObjeto(entry) && typeof entry.method === 'string'
+          ? entry.method
+          : '';
+    const marcaTiempo = esObjeto(entry) && typeof entry.timestamp === 'number'
+      ? entry.timestamp
+      : authTime;
+    if (marcaTiempo === null) return false;
+    const edadMetodo = ahora - marcaTiempo;
+
+    return (
+      metodosPasskey.has(metodo) &&
+      edadMetodo >= -30 &&
+      edadMetodo <= edadMaximaPasskeySegundos
+    );
+  });
+}
 
 function validarPayloadQr(value: string) {
   let payload: unknown;
@@ -68,6 +99,21 @@ export async function POST(request: NextRequest) {
   }
   if (!user) {
     return NextResponse.json({ error: 'Inicia sesión antes de fichar.' }, { status: 401 });
+  }
+
+  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  if (claimsError) {
+    console.error('No se pudieron validar las credenciales para fichar.', claimsError.message);
+    return NextResponse.json(
+      { error: 'No se pudo validar la autenticación Passkey.' },
+      { status: 401 },
+    );
+  }
+  if (!claimsData || !tienePasskeyReciente(claimsData.claims)) {
+    return NextResponse.json(
+      { error: 'Confirma tu identidad con Passkey para registrar cada fichaje.' },
+      { status: 401 },
+    );
   }
 
   let body: unknown;

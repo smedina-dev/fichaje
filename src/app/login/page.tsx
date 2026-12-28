@@ -96,10 +96,10 @@ export default function LoginPage() {
     <main>
       <h1>Ingresar a Fichaje</h1>
       <section className="card">
-        <h2>Ingresar con enlace de email</h2>
+        <h2>Validar cuenta por email</h2>
         <p>
-          Escribe el email de una cuenta creada por el administrador. Recibirás un enlace para
-          ingresar; no necesitas Passkey ni QR para iniciar sesión.
+          Usa el email de la cuenta creada por el administrador. El enlace sirve para ingresar y,
+          en el primer acceso, registrar la Passkey. Cada fichaje requiere Passkey.
         </p>
         <div>
           <label htmlFor="email">Email de la cuenta</label>
@@ -130,8 +130,8 @@ export default function LoginPage() {
         {error && <p role="alert">{error}</p>}
       </section>
       <section className="card">
-        <h2>Acceso con Passkey</h2>
-        <p>Si ya registraste una Passkey en este dispositivo, puedes usarla para ingresar.</p>
+        <h2>Ingresar con Passkey</h2>
+        <p>Si ya registraste una Passkey, puedes usarla para ingresar a tu cuenta.</p>
         <button type="button" onClick={continuarConPasskey} disabled={cargando}>
           {cargando ? 'Procesando...' : 'Continuar con Passkey'}
         </button>
