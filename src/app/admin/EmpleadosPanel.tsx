@@ -260,19 +260,30 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
       setCargando(false);
       return;
     }
-    if (
-      calculadoraVacaciones.tieneMenosDeSeisMeses(fechaIngreso, periodoVacaciones) &&
-      diasEfectivamenteTrabajados === null
-    ) {
-      setError('Indica los días efectivamente trabajados para calcular las vacaciones proporcionales.');
+    let diasVigentes: number;
+    try {
+      if (
+        calculadoraVacaciones.tieneMenosDeSeisMeses(fechaIngreso, periodoVacaciones) &&
+        diasEfectivamenteTrabajados === null
+      ) {
+        setError('Indica los días efectivamente trabajados para calcular las vacaciones proporcionales.');
+        setCargando(false);
+        return;
+      }
+      diasVigentes = calculadoraVacaciones.calcularDiasPorAntiguedad(
+        fechaIngreso,
+        periodoVacaciones,
+        diasEfectivamenteTrabajados ?? 0,
+      );
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'No se pudieron calcular las vacaciones.',
+      );
       setCargando(false);
       return;
     }
-    const diasVigentes = calculadoraVacaciones.calcularDiasPorAntiguedad(
-      fechaIngreso,
-      periodoVacaciones,
-      diasEfectivamenteTrabajados ?? 0,
-    );
     if (diasVacacionesTomados > diasVigentes) {
       setError('Los días tomados no pueden superar los días vigentes calculados.');
       setCargando(false);
@@ -351,15 +362,26 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
   }
   const fechaIngresoValida = esFechaISOValida(fechaIngreso) &&
     fechaIngreso <= `${periodoVacaciones}-12-31`;
-  const requiereCalculoProporcional = fechaIngresoValida &&
-    calculadoraVacaciones.tieneMenosDeSeisMeses(fechaIngreso, periodoVacaciones);
-  const diasVigentesCalculados = fechaIngresoValida
-    ? calculadoraVacaciones.calcularDiasPorAntiguedad(
+  let requiereCalculoProporcional = false;
+  let diasVigentesCalculados = 0;
+  let errorCalculoVacaciones = '';
+  if (fechaIngresoValida) {
+    try {
+      requiereCalculoProporcional = calculadoraVacaciones.tieneMenosDeSeisMeses(
+        fechaIngreso,
+        periodoVacaciones,
+      );
+      diasVigentesCalculados = calculadoraVacaciones.calcularDiasPorAntiguedad(
         fechaIngreso,
         periodoVacaciones,
         diasEfectivamenteTrabajados ?? 0,
-      )
-    : 0;
+      );
+    } catch (error) {
+      errorCalculoVacaciones = error instanceof Error
+        ? error.message
+        : 'No se pudieron calcular las vacaciones.';
+    }
+  }
 
   return (
     <>
@@ -584,6 +606,7 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
               La fecha de ingreso debe estar dentro del período {periodoVacaciones}.
             </p>
           )}
+          {errorCalculoVacaciones && <p role="alert">{errorCalculoVacaciones}</p>}
           {requiereCalculoProporcional && (
             <>
               <label htmlFor="dias-efectivamente-trabajados">

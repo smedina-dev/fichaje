@@ -15,7 +15,8 @@ function leerFecha(fechaIso: string): Date {
     throw new Error('La fecha de ingreso no es válida.');
   }
   const [anio, mes, dia] = fechaIso.split('-').map(Number);
-  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  const fecha = new Date(0);
+  fecha.setUTCFullYear(anio, mes - 1, dia);
   if (
     fecha.getUTCFullYear() !== anio ||
     fecha.getUTCMonth() !== mes - 1 ||
@@ -30,12 +31,15 @@ function sumarMeses(fecha: Date, meses: number): number {
   const mesTotal = fecha.getUTCFullYear() * 12 + fecha.getUTCMonth() + meses;
   const anioObjetivo = Math.floor(mesTotal / 12);
   const mesObjetivo = mesTotal % 12;
-  const ultimoDia = new Date(Date.UTC(anioObjetivo, mesObjetivo + 1, 0)).getUTCDate();
-  return Date.UTC(
+  const ultimoDia = new Date(0);
+  ultimoDia.setUTCFullYear(anioObjetivo, mesObjetivo + 1, 0);
+  const resultado = new Date(0);
+  resultado.setUTCFullYear(
     anioObjetivo,
     mesObjetivo,
-    Math.min(fecha.getUTCDate(), ultimoDia),
+    Math.min(fecha.getUTCDate(), ultimoDia.getUTCDate()),
   );
+  return resultado.getTime();
 }
 
 export class CalculadoraVacaciones {
