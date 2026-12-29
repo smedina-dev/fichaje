@@ -16,6 +16,14 @@ type PuntoChequeo = {
   nombre: string;
   activo: boolean;
   qr_vigencia_segundos: number;
+  kiosco_empleado_id: string | null;
+};
+
+type EmpleadoKiosco = {
+  id: string;
+  nombre: string;
+  apellido: string;
+  punto_id: string | null;
 };
 
 type LocacionDraft = {
@@ -28,6 +36,7 @@ type PuntoDraft = {
   nombre: string;
   activo: boolean;
   qr_vigencia_segundos: number;
+  kiosco_empleado_id: string | null;
 };
 
 function objetoDesde<T extends { id: string }>(
@@ -37,16 +46,21 @@ function objetoDesde<T extends { id: string }>(
   return Object.fromEntries(rows.map((row) => [row.id, crearDraft(row)]));
 }
 
+function esObjeto(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function LocacionesPanel() {
   const supabase = useMemo(() => crearClienteSupabaseNavegador(), []);
   const [locaciones, setLocaciones] = useState<Locacion[]>([]);
   const [puntos, setPuntos] = useState<PuntoChequeo[]>([]);
+  const [empleadosActivos, setEmpleadosActivos] = useState<EmpleadoKiosco[]>([]);
   const [locacionesDraft, setLocacionesDraft] = useState<Record<string, LocacionDraft>>({});
   const [puntosDraft, setPuntosDraft] = useState<Record<string, PuntoDraft>>({});
   const [nuevoNombreLocacion, setNuevoNombreLocacion] = useState('');
   const [nuevaLocacionId, setNuevaLocacionId] = useState('');
   const [nuevoNombrePunto, setNuevoNombrePunto] = useState('');
-  const [nuevaVigencia, setNuevaVigencia] = useState(45);
+  const [nuevaVigencia, setNuevaVigencia] = useState(60);
   const [cargando, setCargando] = useState(false);
   const [cargandoLista, setCargandoLista] = useState(true);
   const [error, setError] = useState('');
@@ -55,35 +69,69 @@ export function LocacionesPanel() {
   const cargar = useCallback(async () => {
     setCargandoLista(true);
     setError('');
-    const [locacionesResult, puntosResult] = await Promise.all([
+    const [locacionesResult, puntosResult, empleadosResult, reglasResult] = await Promise.all([
       supabase
         .from('locaciones')
         .select('id,nombre,activa')
         .order('nombre'),
       supabase
         .from('puntos_chequeo')
-        .select('id,locacion_id,nombre,activo,qr_vigencia_segundos')
+        .select('id,locacion_id,nombre,activo,qr_vigencia_segundos,kiosco_empleado_id')
         .order('nombre'),
+      supabase
+        .from('profiles')
+        .select('id,nombre,apellido')
+        .eq('rol', 'EMPLEADO')
+        .eq('estado', 'ACTIVO')
+        .order('apellido'),
+      supabase.from('empleados').select('id,regla_puntos'),
     ]);
 
-    const queryError = locacionesResult.error ?? puntosResult.error;
+    const queryError =
+      locacionesResult.error ??
+      puntosResult.error ??
+      empleadosResult.error ??
+      reglasResult.error;
     if (queryError) {
       setError(`No se pudieron cargar las locaciones y puntos: ${queryError.message}`);
     } else {
       const locacionesData = locacionesResult.data ?? [];
       const puntosData = puntosResult.data ?? [];
+      const reglasPorEmpleado = new Map(
+        (reglasResult.data ?? []).map((empleado) => {
+          const regla = empleado.regla_puntos;
+          const puntosAsignados =
+            esObjeto(regla) &&
+            Array.isArray(regla.puntos) &&
+            regla.puntos.length === 1 &&
+            typeof regla.puntos[0] === 'string'
+              ? regla.puntos[0]
+              : null;
+          return [empleado.id, puntosAsignados];
+        }),
+      );
+      setEmpleadosActivos(
+        (empleadosResult.data ?? []).map((empleado) => ({
+          ...empleado,
+          punto_id: reglasPorEmpleado.get(empleado.id) ?? null,
+        })),
+      );
       setLocaciones(locacionesData);
       setPuntos(puntosData);
       setLocacionesDraft(
         objetoDesde(locacionesData, ({ nombre, activa }) => ({ nombre, activa })),
       );
       setPuntosDraft(
-        objetoDesde(puntosData, ({ locacion_id, nombre, activo, qr_vigencia_segundos }) => ({
+        objetoDesde(
+          puntosData,
+          ({ locacion_id, nombre, activo, qr_vigencia_segundos, kiosco_empleado_id }) => ({
           locacion_id,
           nombre,
           activo,
           qr_vigencia_segundos,
-        })),
+            kiosco_empleado_id,
+          }),
+        ),
       );
       if (!nuevaLocacionId && locacionesData[0]) {
         setNuevaLocacionId(locacionesData[0].id);
@@ -157,7 +205,7 @@ export function LocacionesPanel() {
       setError(`No se pudo crear el punto: ${insertError.message}`);
     } else {
       setNuevoNombrePunto('');
-      setNuevaVigencia(45);
+      setNuevaVigencia(60);
       setMensaje('Punto de chequeo creado.');
       await cargar();
     }
@@ -166,8 +214,28 @@ export function LocacionesPanel() {
 
   async function guardarPunto(id: string) {
     const draft = puntosDraft[id];
+    const puntoActual = puntos.find((punto) => punto.id === id);
     if (!draft?.nombre.trim()) {
       setError('El nombre del punto no puede quedar vacío.');
+      return;
+    }
+    if (
+      draft.kiosco_empleado_id &&
+      !empleadosActivos.some(
+        (empleado) =>
+          empleado.id === draft.kiosco_empleado_id &&
+          empleado.punto_id === id,
+      )
+    ) {
+      setError('El empleado responsable debe tener asignado este punto en Accesos por empleado.');
+      return;
+    }
+    const debeDesvincular =
+      puntoActual !== undefined &&
+      (puntoActual.kiosco_empleado_id !== draft.kiosco_empleado_id ||
+        puntoActual.locacion_id !== draft.locacion_id ||
+        (puntoActual.activo && !draft.activo));
+    if (debeDesvincular && !(await desvincularKiosco(id))) {
       return;
     }
     setCargando(true);
@@ -180,16 +248,51 @@ export function LocacionesPanel() {
         nombre: draft.nombre.trim(),
         activo: draft.activo,
         qr_vigencia_segundos: draft.qr_vigencia_segundos,
+        kiosco_empleado_id: draft.kiosco_empleado_id,
       })
       .eq('id', id);
 
     if (updateError) {
       setError(`No se pudo guardar el punto: ${updateError.message}`);
     } else {
-      setMensaje('Punto actualizado.');
+      setMensaje(
+        debeDesvincular
+          ? 'Punto actualizado. El responsable debe volver a registrar el equipo del kiosco.'
+          : 'Punto actualizado.',
+      );
       await cargar();
     }
     setCargando(false);
+  }
+
+  async function desvincularKiosco(id: string): Promise<boolean> {
+    setCargando(true);
+    setError('');
+    setMensaje('');
+    try {
+      const response = await fetch(`/api/admin/puntos/${encodeURIComponent(id)}/kiosco`, {
+        method: 'DELETE',
+        cache: 'no-store',
+      });
+      const resultado: unknown = await response.json();
+      const data = esObjeto(resultado) ? resultado : {};
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === 'string'
+            ? data.error
+            : 'No se pudo desvincular el equipo del kiosco.',
+        );
+      }
+      setMensaje('Equipo desvinculado. El empleado responsable deberá registrar el nuevo equipo.');
+      return true;
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'No se pudo desvincular el equipo del kiosco.',
+      );
+      return false;
+    } finally {
+      setCargando(false);
+    }
   }
 
   const nombreLocacion = new Map(locaciones.map((locacion) => [locacion.id, locacion.nombre]));
@@ -302,6 +405,9 @@ export function LocacionesPanel() {
                 onChange={(event) => setNuevaVigencia(Number(event.target.value))}
                 required
               />
+              <button type="button" onClick={() => setNuevaVigencia(60)}>
+                Usar 1 minuto
+              </button>
               <button type="submit" disabled={cargando || !nuevaLocacionId}>
                 Agregar punto
               </button>
@@ -368,6 +474,17 @@ export function LocacionesPanel() {
                         }
                         required
                       />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPuntosDraft((actuales) => ({
+                            ...actuales,
+                            [punto.id]: { ...draft, qr_vigencia_segundos: 60 },
+                          }))
+                        }
+                      >
+                        Usar 1 minuto
+                      </button>
                       <label>
                         <input
                           type="checkbox"
@@ -381,6 +498,40 @@ export function LocacionesPanel() {
                         />
                         Activo
                       </label>
+                      <label htmlFor={`responsable-kiosco-${punto.id}`}>
+                        Empleado responsable del kiosco
+                      </label>
+                      <p>El responsable debe tener asignado este mismo punto en Accesos por empleado.</p>
+                      <select
+                        id={`responsable-kiosco-${punto.id}`}
+                        value={draft.kiosco_empleado_id ?? ''}
+                        onChange={(event) =>
+                          setPuntosDraft((actuales) => ({
+                            ...actuales,
+                            [punto.id]: {
+                              ...draft,
+                              kiosco_empleado_id: event.target.value || null,
+                            },
+                          }))
+                        }
+                      >
+                        <option value="">Sin responsable</option>
+                        {empleadosActivos.map((empleado) => (
+                          <option
+                            key={empleado.id}
+                            value={empleado.id}
+                            disabled={
+                              empleado.punto_id !== punto.id &&
+                              empleado.id !== draft.kiosco_empleado_id
+                            }
+                          >
+                            {empleado.apellido}, {empleado.nombre}
+                            {empleado.punto_id === punto.id
+                              ? ''
+                              : ' (asigna primero a este punto)'}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         onClick={() => void guardarPunto(punto.id)}
@@ -391,6 +542,13 @@ export function LocacionesPanel() {
                       {draft.activo && (
                         <Link href={`/punto/${punto.id}`}>Abrir pantalla para emitir QR</Link>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void desvincularKiosco(punto.id)}
+                        disabled={cargando}
+                      >
+                        Desvincular equipo del kiosco
+                      </button>
                     </li>
                   );
                 })}

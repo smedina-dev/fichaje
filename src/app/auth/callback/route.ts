@@ -4,12 +4,19 @@ import { crearClienteSupabaseServidor } from '@/lib/supabase/server';
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code');
   const destination = request.nextUrl.searchParams.get('next');
+  const rutaPunto =
+    destination &&
+    /^\/punto\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      destination,
+    )
+      ? destination
+      : null;
   const safeDestination =
     destination === '/auth/registrar-passkey' ||
     destination === '/auth/continuar' ||
     destination === '/admin'
       ? destination
-      : '/fichar';
+      : rutaPunto ?? '/fichar';
 
   if (!code) {
     return NextResponse.redirect(new URL('/login?error=invalid_callback', request.url));

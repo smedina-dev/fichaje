@@ -30,10 +30,6 @@ function esObjeto(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function esArrayDeCadenas(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
-}
-
 function minutos(hora: string) {
   const [horas, minutos] = hora.split(':').map(Number);
   return horas * 60 + minutos;
@@ -128,11 +124,7 @@ export async function POST(request: NextRequest) {
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
   const apellido = typeof body.apellido === 'string' ? body.apellido.trim() : '';
-  const dni = body.dni === undefined
-    ? ''
-    : typeof body.dni === 'string'
-      ? body.dni.trim()
-      : null;
+  const dni = typeof body.dni === 'string' ? body.dni.trim() : '';
   const fechaIngreso = typeof body.fecha_ingreso === 'string' ? body.fecha_ingreso : '';
   const politicaRemota =
     typeof body.politica_remota === 'string' ? body.politica_remota : '';
@@ -141,8 +133,12 @@ export async function POST(request: NextRequest) {
   const diasVacacionesTomados = body.dias_vacaciones_tomados;
   const diasEfectivamenteTrabajados = body.dias_efectivamente_trabajados;
   const horariosRaw = body.horarios;
-  const locacionesPermitidas = body.locaciones_permitidas;
+  const puntoPermitidoId =
+    typeof body.punto_permitido_id === 'string' ? body.punto_permitido_id : '';
 
+  if (!dni) {
+    return NextResponse.json({ error: 'El DNI es obligatorio.' }, { status: 400 });
+  }
   if (
     email.length > 254 ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
@@ -150,7 +146,6 @@ export async function POST(request: NextRequest) {
     nombre.length > 100 ||
     !apellido ||
     apellido.length > 100 ||
-    dni === null ||
     dni.length > 30 ||
     !esFechaValida(fechaIngreso) ||
     !politicasRemotas.includes(politicaRemota) ||
@@ -165,11 +160,7 @@ export async function POST(request: NextRequest) {
     !Number.isInteger(tolerancia) ||
     tolerancia < 0 ||
     tolerancia > 240 ||
-    !esArrayDeCadenas(locacionesPermitidas) ||
-    locacionesPermitidas.length === 0 ||
-    locacionesPermitidas.some(
-      (id) => !formatoUuid.test(id),
-    ) ||
+    !formatoUuid.test(puntoPermitidoId) ||
     !Array.isArray(horariosRaw) ||
     horariosRaw.length === 0
   ) {
@@ -241,28 +232,61 @@ export async function POST(request: NextRequest) {
   const serviceClient = createClient(url, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const idsLocaciones = [...new Set(locacionesPermitidas)];
-  if (idsLocaciones.length !== locacionesPermitidas.length) {
+  const { data: puntoPermitido, error: puntoPermitidoError } = await serviceClient
+    .from('puntos_chequeo')
+    .select('id,locacion_id')
+    .eq('id', puntoPermitidoId)
+    .eq('activo', true)
+    .maybeSingle();
+  if (puntoPermitidoError) {
     return NextResponse.json(
-      { error: 'Hay locaciones repetidas en la selección.' },
-      { status: 400 },
-    );
-  }
-  const { data: locaciones, error: locacionesError } = await serviceClient
-    .from('locaciones')
-    .select('id')
-    .in('id', idsLocaciones)
-    .eq('activa', true);
-  if (locacionesError) {
-    return NextResponse.json(
-      { error: 'No se pudieron validar las locaciones seleccionadas.' },
+      { error: 'No se pudo validar el punto seleccionado.' },
       { status: 500 },
     );
   }
-  if (locaciones?.length !== idsLocaciones.length) {
+  if (!puntoPermitido) {
     return NextResponse.json(
-      { error: 'Selecciona únicamente locaciones activas existentes.' },
+      { error: 'Selecciona un punto activo existente.' },
       { status: 400 },
+    );
+  }
+  const { data: locacionPermitida, error: locacionPermitidaError } = await serviceClient
+    .from('locaciones')
+    .select('id')
+    .eq('id', puntoPermitido.locacion_id)
+    .eq('activa', true)
+    .maybeSingle();
+  if (locacionPermitidaError) {
+    return NextResponse.json(
+      { error: 'No se pudo validar la locación del punto seleccionado.' },
+      { status: 500 },
+    );
+  }
+  if (!locacionPermitida) {
+    return NextResponse.json(
+      { error: 'El punto pertenece a una locación inactiva.' },
+      { status: 400 },
+    );
+  }
+
+  const dniPattern = dni.replace(/[\\%_]/g, '\\$&');
+  const { data: perfilConDni, error: dniLookupError } = await serviceClient
+    .from('profiles')
+    .select('id')
+    .eq('rol', 'EMPLEADO')
+    .ilike('dni', dniPattern)
+    .limit(1)
+    .maybeSingle();
+  if (dniLookupError) {
+    return NextResponse.json(
+      { error: 'No se pudo validar el DNI del empleado.' },
+      { status: 500 },
+    );
+  }
+  if (perfilConDni) {
+    return NextResponse.json(
+      { error: 'Ya existe un empleado con ese DNI.' },
+      { status: 409 },
     );
   }
 
@@ -329,7 +353,7 @@ export async function POST(request: NextRequest) {
     id: userId,
     nombre,
     apellido,
-    dni: dni || null,
+    dni,
     fecha_ingreso: fechaIngreso || null,
     rol: 'EMPLEADO',
   });
@@ -342,13 +366,18 @@ export async function POST(request: NextRequest) {
     const cleanupErrors = [userCleanupError, scheduleCleanupError]
       .filter((cleanupError) => cleanupError !== null)
       .map((cleanupError) => cleanupError.message);
+    const dniDuplicado =
+      profileError.code === '23505' &&
+      profileError.message.includes('profiles_empleado_dni_unico_idx');
     return NextResponse.json(
       {
         error: cleanupErrors.length > 0
           ? `No se pudo guardar el perfil ni completar la limpieza: ${cleanupErrors.join('; ')}`
+          : dniDuplicado
+            ? 'Ya existe un empleado con ese DNI.'
           : `No se pudo guardar el perfil: ${profileError.message}`,
       },
-      { status: 500 },
+      { status: cleanupErrors.length > 0 ? 500 : dniDuplicado ? 409 : 500 },
     );
   }
 
@@ -370,8 +399,8 @@ export async function POST(request: NextRequest) {
         : null,
     },
     regla_puntos: {
-      locaciones: idsLocaciones,
-      puntos: [],
+      locaciones: [puntoPermitido.locacion_id],
+      puntos: [puntoPermitido.id],
       modo: 'RESTRINGIDO',
     },
   });
@@ -427,7 +456,7 @@ export async function PATCH(request: NextRequest) {
 
   const nombre = typeof perfil.nombre === 'string' ? perfil.nombre.trim() : '';
   const apellido = typeof perfil.apellido === 'string' ? perfil.apellido.trim() : '';
-  const dni = perfil.dni === null || perfil.dni === '' ? null : perfil.dni;
+  const dni = typeof perfil.dni === 'string' ? perfil.dni.trim() : '';
   const domicilio = perfil.domicilio_real === null || perfil.domicilio_real === ''
     ? null
     : perfil.domicilio_real;
@@ -441,12 +470,15 @@ export async function PATCH(request: NextRequest) {
     typeof empleado.politica_remota === 'string' ? empleado.politica_remota : '';
   const permiteExtrasRemotas = empleado.permite_extras_remotas;
 
+  if (!dni) {
+    return NextResponse.json({ error: 'El DNI es obligatorio.' }, { status: 400 });
+  }
   if (
     !nombre ||
     nombre.length > 100 ||
     !apellido ||
     apellido.length > 100 ||
-    (dni !== null && (typeof dni !== 'string' || dni.trim().length > 30)) ||
+    dni.length > 30 ||
     (domicilio !== null && (typeof domicilio !== 'string' || domicilio.trim().length > 300)) ||
     (telefono !== null &&
       (typeof telefono !== 'string' ||
@@ -543,7 +575,7 @@ export async function PATCH(request: NextRequest) {
     p_perfil: {
       nombre,
       apellido,
-      dni: typeof dni === 'string' ? dni.trim() : null,
+      dni,
       domicilio_real: typeof domicilio === 'string' ? domicilio.trim() : null,
       telefono: typeof telefono === 'string' ? telefono.trim() : null,
       estado_civil: typeof estadoCivil === 'string' ? estadoCivil : null,
@@ -569,9 +601,18 @@ export async function PATCH(request: NextRequest) {
   });
   if (error) {
     console.error('No se pudo actualizar el empleado:', error);
+    const dniDuplicado =
+      error.code === '23505' &&
+      error.message.includes('profiles_empleado_dni_unico_idx');
     return NextResponse.json(
-      { error: error.code === 'P0002' ? 'No se encontró el empleado o su jornada.' : error.message },
-      { status: error.code === 'P0002' ? 404 : 500 },
+      {
+        error: error.code === 'P0002'
+          ? 'No se encontró el empleado o su jornada.'
+          : dniDuplicado
+            ? 'Ya existe un empleado con ese DNI.'
+            : error.message,
+      },
+      { status: error.code === 'P0002' ? 404 : dniDuplicado ? 409 : 500 },
     );
   }
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import QRCode from 'qrcode';
 
 type FondoKiosco = 'oscuro' | 'blanco';
@@ -18,10 +19,17 @@ export default function PaginaPunto({
   const [qr, setQr] = useState('');
   const [codigo, setCodigo] = useState('');
   const [vence, setVence] = useState('');
+  const [ahora, setAhora] = useState<number | null>(null);
+  const [qrVencido, setQrVencido] = useState(false);
   const [nombrePunto, setNombrePunto] = useState('');
   const [error, setError] = useState('');
   const [errorVerificacion, setErrorVerificacion] = useState('');
   const [errorPreferencia, setErrorPreferencia] = useState('');
+  const [kioscoPendiente, setKioscoPendiente] = useState(false);
+  const [kioscoError, setKioscoError] = useState('');
+  const [kioscoMensaje, setKioscoMensaje] = useState('');
+  const [loginUrl, setLoginUrl] = useState('');
+  const [registrandoKiosco, setRegistrandoKiosco] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [reintentoPendiente, setReintentoPendiente] = useState(false);
   const [fondo, setFondo] = useState<FondoKiosco>('oscuro');
@@ -41,11 +49,17 @@ export default function PaginaPunto({
     }
   }, []);
 
+  useEffect(() => {
+    setAhora(Date.now());
+    const timer = window.setInterval(() => setAhora(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const verificarEstado = useCallback(async (emissionId: string, expiresAt: string) => {
     if (!montadoRef.current) return;
     const vencimiento = Date.parse(expiresAt);
     if (Date.now() >= vencimiento) {
-      if (emitirRef.current) void emitirRef.current();
+      setQrVencido(true);
       return;
     }
 
@@ -59,6 +73,29 @@ export default function PaginaPunto({
       if (!montadoRef.current) return;
       const data = esObjeto(resultado) ? resultado : {};
       if (!response.ok) {
+        if (
+          data.code === 'KIOSCO_NO_REGISTRADO' ||
+          data.code === 'KIOSCO_EQUIPO_NO_AUTORIZADO' ||
+          data.code === 'KIOSCO_SIN_RESPONSABLE'
+        ) {
+          setQr('');
+          setCodigo('');
+          setVence('');
+          setQrVencido(false);
+          if (data.code === 'KIOSCO_NO_REGISTRADO') {
+            setKioscoPendiente(true);
+            setKioscoError('');
+            setLoginUrl(`/login?next=${encodeURIComponent(`/punto/${id}`)}`);
+          } else {
+            setKioscoPendiente(false);
+            setKioscoError(
+              typeof data.error === 'string'
+                ? data.error
+                : 'Este navegador no está autorizado para este punto.',
+            );
+          }
+          return;
+        }
         throw new Error(
           typeof data.error === 'string'
             ? data.error
@@ -70,6 +107,7 @@ export default function PaginaPunto({
       }
       if (data.consumed) {
         setErrorVerificacion('');
+        setQrVencido(false);
         if (emitirRef.current) void emitirRef.current();
         return;
       }
@@ -95,7 +133,10 @@ export default function PaginaPunto({
     setCargando(true);
     setError('');
     setErrorVerificacion('');
+    setKioscoError('');
+    setKioscoPendiente(false);
     setReintentoPendiente(false);
+    setQrVencido(false);
     setQr('');
     setCodigo('');
     setVence('');
@@ -112,6 +153,24 @@ export default function PaginaPunto({
       const data = esObjeto(resultado) ? resultado : {};
 
       if (!response.ok) {
+        if (data.code === 'KIOSCO_NO_REGISTRADO') {
+          setKioscoPendiente(true);
+          setKioscoError('');
+          setLoginUrl(`/login?next=${encodeURIComponent(`/punto/${id}`)}`);
+          return;
+        }
+        if (
+          data.code === 'KIOSCO_EQUIPO_NO_AUTORIZADO' ||
+          data.code === 'KIOSCO_SIN_RESPONSABLE'
+        ) {
+          setKioscoPendiente(false);
+          setKioscoError(
+            typeof data.error === 'string'
+              ? data.error
+              : 'Este navegador no está autorizado para este punto.',
+          );
+          return;
+        }
         const mensaje =
           typeof data.error === 'string'
             ? data.error
@@ -182,6 +241,44 @@ export default function PaginaPunto({
     }
   }, [params, verificarEstado]);
 
+  const registrarKiosco = useCallback(async () => {
+    if (registrandoKiosco) return;
+    setRegistrandoKiosco(true);
+    setKioscoError('');
+    setKioscoMensaje('');
+    try {
+      const { id } = await params;
+      setLoginUrl(`/login?next=${encodeURIComponent(`/punto/${id}`)}`);
+      const response = await fetch(`/api/puntos/${encodeURIComponent(id)}/kiosco`, {
+        method: 'POST',
+        cache: 'no-store',
+      });
+      const resultado: unknown = await response.json();
+      const data = esObjeto(resultado) ? resultado : {};
+      if (!response.ok) {
+        if (data.code === 'AUTH_REQUIRED') {
+          setKioscoMensaje('Inicia sesión con el empleado responsable y vuelve a registrar este equipo.');
+          return;
+        }
+        setKioscoError(
+          typeof data.error === 'string'
+            ? data.error
+            : 'No se pudo registrar este equipo como kiosco.',
+        );
+        return;
+      }
+      setKioscoPendiente(false);
+      setKioscoMensaje('Equipo vinculado a este punto.');
+      void emitirRef.current?.();
+    } catch (cause) {
+      setKioscoError(
+        cause instanceof Error ? cause.message : 'No se pudo registrar este equipo como kiosco.',
+      );
+    } finally {
+      setRegistrandoKiosco(false);
+    }
+  }, [params, registrandoKiosco]);
+
   useEffect(() => {
     emitirRef.current = emitir;
   }, [emitir]);
@@ -197,11 +294,31 @@ export default function PaginaPunto({
 
   const horaVencimiento = vence
     ? new Intl.DateTimeFormat('es-AR', {
+        timeZone: 'America/Argentina/Buenos_Aires',
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
+        hourCycle: 'h23',
       }).format(new Date(vence))
     : '';
+  const horaActual = ahora === null
+    ? '--:--:--'
+    : new Intl.DateTimeFormat('es-AR', {
+        timeZone: 'America/Argentina/Buenos_Aires',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+      }).format(ahora);
+  const segundosRestantes = vence && ahora !== null
+    ? Math.max(0, Math.ceil((Date.parse(vence) - ahora) / 1000))
+    : null;
+  const tiempoRestante =
+    segundosRestantes === null
+      ? '--:--'
+      : `${String(Math.floor(segundosRestantes / 60)).padStart(2, '0')}:${String(
+          segundosRestantes % 60,
+        ).padStart(2, '0')}`;
 
   function seleccionarFondo(preferido: FondoKiosco) {
     setFondo(preferido);
@@ -242,8 +359,38 @@ export default function PaginaPunto({
         <p className="punto-kiosco-intro">
           Abrí la cámara de tu teléfono y apuntá al código QR.
         </p>
+        <div className="punto-kiosco-relojes" aria-label="Hora y vigencia del QR">
+          <div className="punto-kiosco-reloj">
+            <span>Hora actual</span>
+            <strong aria-live="off">{horaActual}</strong>
+          </div>
+          <div className="punto-kiosco-reloj punto-kiosco-cronometro">
+            <span>QR vence en</span>
+            <strong aria-live="off">{tiempoRestante}</strong>
+          </div>
+        </div>
 
-        {error ? (
+        {kioscoError ? (
+          <>
+            <p role="alert">{kioscoError}</p>
+            <button type="button" onClick={() => void emitir()} disabled={cargando}>
+              Volver a verificar equipo
+            </button>
+          </>
+        ) : kioscoPendiente ? (
+          <div className="punto-kiosco-emision">
+            <p>Este punto todavía no está vinculado a un equipo.</p>
+            {kioscoMensaje && <p role="status">{kioscoMensaje}</p>}
+            {loginUrl && <Link href={loginUrl}>Iniciar sesión con el empleado responsable</Link>}
+            <button
+              type="button"
+              onClick={() => void registrarKiosco()}
+              disabled={registrandoKiosco}
+            >
+              {registrandoKiosco ? 'Vinculando equipo...' : 'Registrar este equipo como kiosco'}
+            </button>
+          </div>
+        ) : error ? (
           <>
             <p role="alert">{error}</p>
             {!reintentoPendiente && (
@@ -262,9 +409,14 @@ export default function PaginaPunto({
             <p className="punto-kiosco-code-label">Código alternativo</p>
             <strong className="qr-code">{codigo}</strong>
             {errorVerificacion && <p role="status">{errorVerificacion}</p>}
-            <p className="punto-kiosco-expira">
-              Se renueva al confirmarse el fichaje. Válido hasta las {horaVencimiento}.
+            <p className="punto-kiosco-expira" role={qrVencido ? 'alert' : undefined}>
+              {qrVencido
+                ? 'El QR venció. Actualízalo para continuar fichando.'
+                : `Se renueva al confirmarse el fichaje. Vence a las ${horaVencimiento}.`}
             </p>
+            <button type="button" onClick={() => void emitir()} disabled={cargando}>
+              {cargando ? 'Actualizando...' : 'Actualizar QR'}
+            </button>
           </div>
         ) : (
           <p role="status">

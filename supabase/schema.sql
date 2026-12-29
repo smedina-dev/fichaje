@@ -27,8 +27,13 @@ create table public.profiles (
     check (rol in ('EMPLEADO', 'ADMIN')),
   preferencias jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  check (rol <> 'EMPLEADO' or nullif(btrim(dni), '') is not null)
 );
+
+create unique index profiles_empleado_dni_unico_idx
+  on public.profiles (lower(btrim(dni)))
+  where rol = 'EMPLEADO' and nullif(btrim(dni), '') is not null;
 
 create table public.locaciones (
   id uuid primary key default gen_random_uuid(),
@@ -41,13 +46,18 @@ create table public.locaciones (
 create table public.puntos_chequeo (
   id uuid primary key default gen_random_uuid(),
   locacion_id uuid not null references public.locaciones(id) on delete restrict,
+  kiosco_empleado_id uuid references public.profiles(id) on delete set null,
   nombre text not null,
   activo boolean not null default true,
-  qr_vigencia_segundos integer not null default 45
+  qr_vigencia_segundos integer not null default 60
     check (qr_vigencia_segundos between 15 and 300),
   configuracion jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+
+create unique index puntos_chequeo_kiosco_empleado_unico_idx
+  on public.puntos_chequeo(kiosco_empleado_id)
+  where kiosco_empleado_id is not null;
 
 create table public.jornadas (
   id uuid primary key default gen_random_uuid(),
@@ -130,6 +140,13 @@ create table public.emisiones_punto (
 create index emisiones_punto_expires_idx
   on public.emisiones_punto(punto_id, expires_at)
   where consumed_at is null;
+
+create table public.kioscos_punto (
+  punto_id uuid primary key references public.puntos_chequeo(id) on delete cascade,
+  token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'),
+  registrado_por uuid not null references public.profiles(id),
+  registrado_at timestamptz not null default now()
+);
 
 create table public.limites_emision_punto (
   punto_id uuid primary key references public.puntos_chequeo(id) on delete cascade,
@@ -281,6 +298,64 @@ create table public.fichajes (
   created_at timestamptz not null default now(),
   unique (empleado_id, idempotency_key)
 );
+
+create or replace function public.validar_punto_asignado_fichaje()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  v_regla jsonb;
+  v_locacion_punto uuid;
+begin
+  if new.modalidad <> 'PRESENCIAL' then
+    return new;
+  end if;
+
+  select pc.locacion_id
+  into v_locacion_punto
+  from public.puntos_chequeo pc
+  join public.locaciones l on l.id = pc.locacion_id and l.activa
+  where pc.id = new.punto_id and pc.activo;
+
+  select regla_puntos
+  into v_regla
+  from public.empleados
+  where id = new.empleado_id;
+
+  if not found
+    or new.punto_id is null
+    or new.locacion_id is null
+    or v_locacion_punto is distinct from new.locacion_id then
+    raise exception 'El empleado no tiene asignado este punto de fichaje.'
+      using errcode = '42501';
+  end if;
+  if jsonb_typeof(v_regla -> 'puntos') is distinct from 'array' then
+    raise exception 'El empleado no tiene asignado este punto de fichaje.'
+      using errcode = '42501';
+  end if;
+  if jsonb_array_length(v_regla -> 'puntos') <> 1
+    or not ((v_regla -> 'puntos') ? new.punto_id::text) then
+    raise exception 'El empleado no tiene asignado este punto de fichaje.'
+      using errcode = '42501';
+  end if;
+  if jsonb_typeof(v_regla -> 'locaciones') is distinct from 'array' then
+    raise exception 'El empleado no tiene asignado este punto de fichaje.'
+      using errcode = '42501';
+  end if;
+  if not ((v_regla -> 'locaciones') ? new.locacion_id::text) then
+    raise exception 'El empleado no tiene asignado este punto de fichaje.'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger fichajes_validar_punto_asignado
+  before insert on public.fichajes
+  for each row execute function public.validar_punto_asignado_fichaje();
 
 create or replace function public.definir_fecha_local_fichaje()
 returns trigger
@@ -527,8 +602,11 @@ alter table public.hijos_empleado enable row level security;
 alter table public.passkey_credenciales enable row level security;
 alter table public.web_authn_challenges enable row level security;
 alter table public.emisiones_punto enable row level security;
+alter table public.kioscos_punto enable row level security;
 alter table public.limites_emision_punto enable row level security;
 revoke all on table public.limites_emision_punto from public, anon, authenticated;
+revoke all on table public.kioscos_punto from public, anon, authenticated;
+grant all on table public.kioscos_punto to service_role;
 alter table public.fichajes enable row level security;
 alter table public.fichaje_intentos_codigo enable row level security;
 alter table public.novedades enable row level security;

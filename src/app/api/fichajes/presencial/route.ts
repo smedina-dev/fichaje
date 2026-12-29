@@ -155,6 +155,12 @@ export async function POST(request: NextRequest) {
     p_idempotency_key: idempotencyKey,
   });
   if (rpcError) {
+    if (rpcError.code === '42501') {
+      return NextResponse.json(
+        { error: 'No tienes un punto de fichaje asignado para este QR.' },
+        { status: 403 },
+      );
+    }
     console.error('Falló la transacción de fichaje presencial.', {
       code: rpcError.code,
       message: rpcError.message,

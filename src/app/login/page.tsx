@@ -4,6 +4,14 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { crearClienteSupabaseNavegador } from '@/lib/supabase/client';
 
+const rutaPunto =
+  /^\/punto\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function leerDestinoPunto() {
+  const destino = new URLSearchParams(window.location.search).get('next');
+  return destino && rutaPunto.test(destino) ? destino : null;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const supabase = crearClienteSupabaseNavegador();
@@ -53,7 +61,9 @@ export default function LoginPage() {
         return;
       }
 
-      router.replace(perfil.rol === 'ADMIN' ? '/admin' : '/fichar');
+      router.replace(
+        leerDestinoPunto() ?? (perfil.rol === 'ADMIN' ? '/admin' : '/fichar'),
+      );
       router.refresh();
     } catch {
       setError('No se pudo iniciar sesión con Passkey. Intenta nuevamente.');
@@ -71,9 +81,11 @@ export default function LoginPage() {
         email,
         options: {
           shouldCreateUser: false,
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${
-            destino === 'ingresar' ? '/auth/continuar' : '/auth/registrar-passkey'
-          }`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
+            destino === 'ingresar'
+              ? leerDestinoPunto() ?? '/auth/continuar'
+              : '/auth/registrar-passkey',
+          )}`,
         },
       });
       if (otpError) {

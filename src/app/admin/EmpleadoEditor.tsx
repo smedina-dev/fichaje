@@ -317,7 +317,7 @@ export function EmpleadoEditor({ perfil, empleado, jornada, hijos, onSaved }: Pr
             <input value={apellido} onChange={(event) => setApellido(event.target.value)} required maxLength={100} />
           </label>
           <label className="compact-field">DNI / N.º de legajo
-            <input value={dni} onChange={(event) => setDni(event.target.value)} maxLength={30} />
+            <input value={dni} onChange={(event) => setDni(event.target.value)} maxLength={30} required />
           </label>
           <label className="compact-field">Fecha de ingreso
             <input type="date" value={fechaIngreso} onChange={(event) => setFechaIngreso(event.target.value)} required />
