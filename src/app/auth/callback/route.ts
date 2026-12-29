@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
       : null;
   const safeDestination =
     destination === '/auth/registrar-passkey' ||
+    destination === '/auth/configurar-contrasena' ||
     destination === '/auth/continuar' ||
     destination === '/admin'
       ? destination
