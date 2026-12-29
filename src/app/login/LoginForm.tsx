@@ -100,10 +100,18 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
         { redirectTo: callback.toString() },
       );
       if (resetError) {
+        if (resetError.status === 429) {
+          setError(
+            'Supabase Auth aplicó un límite temporal (429). Si el proyecto usa el proveedor de email integrado, permite solo 2 envíos por hora para todo el proyecto. Espera antes de reintentar y revisa Authentication > Rate Limits; para envíos habituales, configura SMTP propio.',
+          );
+          return;
+        }
         setError('No se pudo enviar el enlace para configurar la contraseña. Intenta nuevamente.');
         return;
       }
-      setMensaje('Si el email corresponde a una cuenta habilitada, recibirá un enlace para establecer o restablecer la contraseña.');
+      setMensaje(
+        'Solicitud para crear o restablecer la contraseña enviada. Si el email corresponde a una cuenta habilitada, recibirás un enlace para continuar.',
+      );
     } catch {
       setError('No se pudo enviar el enlace para configurar la contraseña.');
     } finally {

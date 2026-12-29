@@ -3,6 +3,9 @@ import { crearClienteSupabaseServidor } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code');
+  const tokenHash = request.nextUrl.searchParams.get('token_hash');
+  const otpType = request.nextUrl.searchParams.get('type');
+  const isPasswordRecovery = otpType === 'recovery' && Boolean(tokenHash);
   const destination = request.nextUrl.searchParams.get('next');
   const rutaPunto =
     destination &&
@@ -19,14 +22,26 @@ export async function GET(request: NextRequest) {
       ? destination
       : rutaPunto ?? '/fichar';
 
-  if (!code) {
+  if (!code && !isPasswordRecovery) {
     return NextResponse.redirect(new URL('/login?error=invalid_callback', request.url));
   }
 
   const supabase = await crearClienteSupabaseServidor();
-  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-  if (exchangeError) {
-    return NextResponse.redirect(new URL('/login?error=invalid_callback', request.url));
+  if (tokenHash && otpType === 'recovery') {
+    const { error: recoveryError } = await supabase.auth.verifyOtp({
+      type: 'recovery',
+      token_hash: tokenHash,
+    });
+    if (recoveryError) {
+      return NextResponse.redirect(
+        new URL('/login?error=invalid_password_recovery', request.url),
+      );
+    }
+  } else if (code) {
+    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+    if (exchangeError) {
+      return NextResponse.redirect(new URL('/login?error=invalid_callback', request.url));
+    }
   }
 
   if (safeDestination === '/auth/continuar') {
