@@ -16,14 +16,6 @@ type PuntoChequeo = {
   nombre: string;
   activo: boolean;
   qr_vigencia_segundos: number;
-  kiosco_empleado_id: string | null;
-};
-
-type EmpleadoKiosco = {
-  id: string;
-  nombre: string;
-  apellido: string;
-  punto_id: string | null;
 };
 
 type LocacionDraft = {
@@ -36,13 +28,17 @@ type PuntoDraft = {
   nombre: string;
   activo: boolean;
   qr_vigencia_segundos: number;
-  kiosco_empleado_id: string | null;
 };
 
-function objetoDesde<T extends { id: string }>(
+type CodigoVinculacion = {
+  codigo: string;
+  expiraAt: string;
+};
+
+function objetoDesde<T extends { id: string }, D>(
   rows: T[],
-  crearDraft: (row: T) => Omit<T, 'id'>,
-): Record<string, Omit<T, 'id'>> {
+  crearDraft: (row: T) => D,
+): Record<string, D> {
   return Object.fromEntries(rows.map((row) => [row.id, crearDraft(row)]));
 }
 
@@ -54,9 +50,11 @@ export function LocacionesPanel() {
   const supabase = useMemo(() => crearClienteSupabaseNavegador(), []);
   const [locaciones, setLocaciones] = useState<Locacion[]>([]);
   const [puntos, setPuntos] = useState<PuntoChequeo[]>([]);
-  const [empleadosActivos, setEmpleadosActivos] = useState<EmpleadoKiosco[]>([]);
   const [locacionesDraft, setLocacionesDraft] = useState<Record<string, LocacionDraft>>({});
   const [puntosDraft, setPuntosDraft] = useState<Record<string, PuntoDraft>>({});
+  const [codigosVinculacion, setCodigosVinculacion] = useState<
+    Record<string, CodigoVinculacion>
+  >({});
   const [nuevoNombreLocacion, setNuevoNombreLocacion] = useState('');
   const [nuevaLocacionId, setNuevaLocacionId] = useState('');
   const [nuevoNombrePunto, setNuevoNombrePunto] = useState('');
@@ -69,53 +67,23 @@ export function LocacionesPanel() {
   const cargar = useCallback(async () => {
     setCargandoLista(true);
     setError('');
-    const [locacionesResult, puntosResult, empleadosResult, reglasResult] = await Promise.all([
+    const [locacionesResult, puntosResult] = await Promise.all([
       supabase
         .from('locaciones')
         .select('id,nombre,activa')
         .order('nombre'),
       supabase
         .from('puntos_chequeo')
-        .select('id,locacion_id,nombre,activo,qr_vigencia_segundos,kiosco_empleado_id')
+        .select('id,locacion_id,nombre,activo,qr_vigencia_segundos')
         .order('nombre'),
-      supabase
-        .from('profiles')
-        .select('id,nombre,apellido')
-        .eq('rol', 'EMPLEADO')
-        .eq('estado', 'ACTIVO')
-        .order('apellido'),
-      supabase.from('empleados').select('id,regla_puntos'),
     ]);
 
-    const queryError =
-      locacionesResult.error ??
-      puntosResult.error ??
-      empleadosResult.error ??
-      reglasResult.error;
+    const queryError = locacionesResult.error ?? puntosResult.error;
     if (queryError) {
       setError(`No se pudieron cargar las locaciones y puntos: ${queryError.message}`);
     } else {
       const locacionesData = locacionesResult.data ?? [];
       const puntosData = puntosResult.data ?? [];
-      const reglasPorEmpleado = new Map(
-        (reglasResult.data ?? []).map((empleado) => {
-          const regla = empleado.regla_puntos;
-          const puntosAsignados =
-            esObjeto(regla) &&
-            Array.isArray(regla.puntos) &&
-            regla.puntos.length === 1 &&
-            typeof regla.puntos[0] === 'string'
-              ? regla.puntos[0]
-              : null;
-          return [empleado.id, puntosAsignados];
-        }),
-      );
-      setEmpleadosActivos(
-        (empleadosResult.data ?? []).map((empleado) => ({
-          ...empleado,
-          punto_id: reglasPorEmpleado.get(empleado.id) ?? null,
-        })),
-      );
       setLocaciones(locacionesData);
       setPuntos(puntosData);
       setLocacionesDraft(
@@ -124,12 +92,11 @@ export function LocacionesPanel() {
       setPuntosDraft(
         objetoDesde(
           puntosData,
-          ({ locacion_id, nombre, activo, qr_vigencia_segundos, kiosco_empleado_id }) => ({
-          locacion_id,
-          nombre,
-          activo,
-          qr_vigencia_segundos,
-            kiosco_empleado_id,
+          ({ locacion_id, nombre, activo, qr_vigencia_segundos }) => ({
+            locacion_id,
+            nombre,
+            activo,
+            qr_vigencia_segundos,
           }),
         ),
       );
@@ -219,21 +186,9 @@ export function LocacionesPanel() {
       setError('El nombre del punto no puede quedar vacío.');
       return;
     }
-    if (
-      draft.kiosco_empleado_id &&
-      !empleadosActivos.some(
-        (empleado) =>
-          empleado.id === draft.kiosco_empleado_id &&
-          empleado.punto_id === id,
-      )
-    ) {
-      setError('El empleado responsable debe tener asignado este punto en Accesos por empleado.');
-      return;
-    }
     const debeDesvincular =
       puntoActual !== undefined &&
-      (puntoActual.kiosco_empleado_id !== draft.kiosco_empleado_id ||
-        puntoActual.locacion_id !== draft.locacion_id ||
+      (puntoActual.locacion_id !== draft.locacion_id ||
         (puntoActual.activo && !draft.activo));
     if (debeDesvincular && !(await desvincularKiosco(id))) {
       return;
@@ -248,7 +203,6 @@ export function LocacionesPanel() {
         nombre: draft.nombre.trim(),
         activo: draft.activo,
         qr_vigencia_segundos: draft.qr_vigencia_segundos,
-        kiosco_empleado_id: draft.kiosco_empleado_id,
       })
       .eq('id', id);
 
@@ -257,7 +211,7 @@ export function LocacionesPanel() {
     } else {
       setMensaje(
         debeDesvincular
-          ? 'Punto actualizado. El responsable debe volver a registrar el equipo del kiosco.'
+          ? 'Punto actualizado. La computadora deberá vincularse de nuevo antes de emitir QR.'
           : 'Punto actualizado.',
       );
       await cargar();
@@ -283,7 +237,12 @@ export function LocacionesPanel() {
             : 'No se pudo desvincular el equipo del kiosco.',
         );
       }
-      setMensaje('Equipo desvinculado. El empleado responsable deberá registrar el nuevo equipo.');
+      setCodigosVinculacion((actuales) => {
+        const siguientes = { ...actuales };
+        delete siguientes[id];
+        return siguientes;
+      });
+      setMensaje('Equipo desvinculado. Puedes generar un nuevo código para autorizar otra computadora.');
       return true;
     } catch (cause) {
       setError(
@@ -292,6 +251,46 @@ export function LocacionesPanel() {
       return false;
     } finally {
       setCargando(false);
+    }
+  }
+
+  async function generarCodigoVinculacion(id: string) {
+    setCargando(true);
+    setError('');
+    setMensaje('');
+    try {
+      const response = await fetch(`/api/admin/puntos/${encodeURIComponent(id)}/kiosco`, {
+        method: 'POST',
+        cache: 'no-store',
+      });
+      const resultado: unknown = await response.json();
+      const data = esObjeto(resultado) ? resultado : {};
+      const codigo = data.codigo;
+      const expiraAt = data.expiraAt;
+      if (!response.ok || typeof codigo !== 'string' || typeof expiraAt !== 'string') {
+        throw new Error(
+          typeof data.error === 'string' ? data.error : 'No se pudo generar el código.',
+        );
+      }
+      setCodigosVinculacion((actuales) => ({
+        ...actuales,
+        [id]: { codigo, expiraAt },
+      }));
+      setMensaje('Código temporal generado. Envíalo a la persona que está junto a esa computadora.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo generar el código.');
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  async function copiarCodigoVinculacion(id: string, codigo: string) {
+    try {
+      await navigator.clipboard.writeText(codigo);
+      setMensaje('Código copiado.');
+      setError('');
+    } catch {
+      setError('No se pudo copiar el código. Selecciónalo y cópialo manualmente.');
     }
   }
 
@@ -498,40 +497,6 @@ export function LocacionesPanel() {
                         />
                         Activo
                       </label>
-                      <label htmlFor={`responsable-kiosco-${punto.id}`}>
-                        Empleado responsable del kiosco
-                      </label>
-                      <p>El responsable debe tener asignado este mismo punto en Accesos por empleado.</p>
-                      <select
-                        id={`responsable-kiosco-${punto.id}`}
-                        value={draft.kiosco_empleado_id ?? ''}
-                        onChange={(event) =>
-                          setPuntosDraft((actuales) => ({
-                            ...actuales,
-                            [punto.id]: {
-                              ...draft,
-                              kiosco_empleado_id: event.target.value || null,
-                            },
-                          }))
-                        }
-                      >
-                        <option value="">Sin responsable</option>
-                        {empleadosActivos.map((empleado) => (
-                          <option
-                            key={empleado.id}
-                            value={empleado.id}
-                            disabled={
-                              empleado.punto_id !== punto.id &&
-                              empleado.id !== draft.kiosco_empleado_id
-                            }
-                          >
-                            {empleado.apellido}, {empleado.nombre}
-                            {empleado.punto_id === punto.id
-                              ? ''
-                              : ' (asigna primero a este punto)'}
-                          </option>
-                        ))}
-                      </select>
                       <button
                         type="button"
                         onClick={() => void guardarPunto(punto.id)}
@@ -542,12 +507,54 @@ export function LocacionesPanel() {
                       {draft.activo && (
                         <Link href={`/punto/${punto.id}`}>Abrir pantalla para emitir QR</Link>
                       )}
+                      <p>
+                        Para autorizar una computadora, genera un código temporal de un solo uso.
+                        Vence a los 10 minutos.
+                      </p>
                       <button
                         type="button"
-                        onClick={() => void desvincularKiosco(punto.id)}
+                        onClick={() => void generarCodigoVinculacion(punto.id)}
+                        disabled={cargando || !draft.activo}
+                      >
+                        Generar código de vinculación
+                      </button>
+                      {codigosVinculacion[punto.id] && (
+                        <div>
+                          <strong>{codigosVinculacion[punto.id].codigo}</strong>
+                          <p>
+                            Vence a las{' '}
+                            {new Date(codigosVinculacion[punto.id].expiraAt).toLocaleTimeString(
+                              'es-AR',
+                              { hour: '2-digit', minute: '2-digit' },
+                            )}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copiarCodigoVinculacion(
+                                punto.id,
+                                codigosVinculacion[punto.id].codigo,
+                              )
+                            }
+                          >
+                            Copiar código
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Esto quitará la autorización de la computadora actual. ¿Quieres continuar?',
+                            )
+                          ) {
+                            void desvincularKiosco(punto.id);
+                          }
+                        }}
                         disabled={cargando}
                       >
-                        Desvincular equipo del kiosco
+                        Revocar computadora vinculada
                       </button>
                     </li>
                   );

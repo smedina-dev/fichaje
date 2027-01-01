@@ -14,21 +14,10 @@ async function verificarEquipoKiosco(
   request: NextRequest,
   serviceClient: NonNullable<ReturnType<typeof crearClienteSupabaseServicio>>,
   puntoId: string,
-  locacionId: string,
-  empleadoResponsableId: string | null,
 ) {
-  if (!empleadoResponsableId) {
-    return {
-      response: NextResponse.json(
-        { code: 'KIOSCO_SIN_RESPONSABLE', error: 'El punto todavía no tiene un empleado responsable del kiosco.' },
-        { status: 409 },
-      ),
-    };
-  }
-
   const { data: kiosco, error } = await serviceClient
     .from('kioscos_punto')
-    .select('token_hash, registrado_por')
+    .select('token_hash')
     .eq('punto_id', puntoId)
     .maybeSingle();
   if (error) {
@@ -48,61 +37,11 @@ async function verificarEquipoKiosco(
       ),
     };
   }
-  if (
-    kiosco.registrado_por !== empleadoResponsableId ||
-    !request.cookies.get(nombreCookieKiosco(puntoId))?.value ||
-    !validarTokenKiosco(
-      request.cookies.get(nombreCookieKiosco(puntoId))?.value ?? '',
-      kiosco.token_hash,
-    )
-  ) {
+  const token = request.cookies.get(nombreCookieKiosco(puntoId))?.value;
+  if (!token || !validarTokenKiosco(token, kiosco.token_hash)) {
     return {
       response: NextResponse.json(
         { code: 'KIOSCO_EQUIPO_NO_AUTORIZADO', error: 'Este navegador no es el equipo vinculado al punto.' },
-        { status: 403 },
-      ),
-    };
-  }
-  const [{ data: perfil, error: perfilError }, { data: empleado, error: empleadoError }] =
-    await Promise.all([
-      serviceClient
-        .from('profiles')
-        .select('rol, estado')
-        .eq('id', empleadoResponsableId)
-        .maybeSingle(),
-      serviceClient
-        .from('empleados')
-        .select('regla_puntos')
-        .eq('id', empleadoResponsableId)
-        .maybeSingle(),
-    ]);
-  if (perfilError || empleadoError) {
-    console.error('No se pudo verificar el acceso vigente del responsable del kiosco:', {
-      perfil: perfilError?.message,
-      empleado: empleadoError?.message,
-    });
-    return {
-      response: NextResponse.json(
-        { error: 'No se pudo verificar el acceso vigente del kiosco.' },
-        { status: 500 },
-      ),
-    };
-  }
-  const regla = esObjeto(empleado?.regla_puntos) ? empleado.regla_puntos : null;
-  const puntosPermitidos = regla?.puntos;
-  const locacionesPermitidas = regla?.locaciones;
-  if (
-    perfil?.rol !== 'EMPLEADO' ||
-    perfil.estado !== 'ACTIVO' ||
-    !Array.isArray(puntosPermitidos) ||
-    puntosPermitidos.length !== 1 ||
-    puntosPermitidos[0] !== puntoId ||
-    !Array.isArray(locacionesPermitidas) ||
-    !locacionesPermitidas.includes(locacionId)
-  ) {
-    return {
-      response: NextResponse.json(
-        { code: 'KIOSCO_EQUIPO_NO_AUTORIZADO', error: 'El responsable ya no tiene asignado este punto.' },
         { status: 403 },
       ),
     };
@@ -130,7 +69,7 @@ export async function GET(
 
   const { data: punto, error: puntoError } = await serviceClient
     .from('puntos_chequeo')
-    .select('kiosco_empleado_id, locacion_id, activo')
+    .select('locacion_id, activo')
     .eq('id', id)
     .maybeSingle();
   if (puntoError) {
@@ -152,13 +91,7 @@ export async function GET(
   if (!locacion?.activa) {
     return NextResponse.json({ error: 'La locación está desactivada.' }, { status: 409 });
   }
-  const equipo = await verificarEquipoKiosco(
-    request,
-    serviceClient,
-    id,
-    punto.locacion_id,
-    punto.kiosco_empleado_id,
-  );
+  const equipo = await verificarEquipoKiosco(request, serviceClient, id);
   if ('response' in equipo) return equipo.response;
 
   const { data: emission, error } = await serviceClient
@@ -207,7 +140,7 @@ export async function POST(
 
   const { data: punto, error: puntoError } = await serviceClient
     .from('puntos_chequeo')
-    .select('id, locacion_id, activo, qr_vigencia_segundos, nombre, kiosco_empleado_id')
+    .select('id, locacion_id, activo, qr_vigencia_segundos, nombre')
     .eq('id', id)
     .maybeSingle();
   if (puntoError) {
@@ -232,13 +165,7 @@ export async function POST(
   if (!locacion?.activa) {
     return NextResponse.json({ error: 'La locación está desactivada.' }, { status: 409 });
   }
-  const equipo = await verificarEquipoKiosco(
-    request,
-    serviceClient,
-    id,
-    punto.locacion_id,
-    punto.kiosco_empleado_id,
-  );
+  const equipo = await verificarEquipoKiosco(request, serviceClient, id);
   if ('response' in equipo) return equipo.response;
 
   const secreto = process.env.PUNTO_HMAC_SECRET;

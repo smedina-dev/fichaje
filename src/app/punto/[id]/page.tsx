@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 
 type FondoKiosco = 'oscuro' | 'blanco';
@@ -28,7 +27,7 @@ export default function PaginaPunto({
   const [kioscoPendiente, setKioscoPendiente] = useState(false);
   const [kioscoError, setKioscoError] = useState('');
   const [kioscoMensaje, setKioscoMensaje] = useState('');
-  const [loginUrl, setLoginUrl] = useState('');
+  const [codigoVinculacion, setCodigoVinculacion] = useState('');
   const [registrandoKiosco, setRegistrandoKiosco] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [reintentoPendiente, setReintentoPendiente] = useState(false);
@@ -75,8 +74,7 @@ export default function PaginaPunto({
       if (!response.ok) {
         if (
           data.code === 'KIOSCO_NO_REGISTRADO' ||
-          data.code === 'KIOSCO_EQUIPO_NO_AUTORIZADO' ||
-          data.code === 'KIOSCO_SIN_RESPONSABLE'
+          data.code === 'KIOSCO_EQUIPO_NO_AUTORIZADO'
         ) {
           setQr('');
           setCodigo('');
@@ -85,7 +83,6 @@ export default function PaginaPunto({
           if (data.code === 'KIOSCO_NO_REGISTRADO') {
             setKioscoPendiente(true);
             setKioscoError('');
-            setLoginUrl(`/login?next=${encodeURIComponent(`/punto/${id}`)}`);
           } else {
             setKioscoPendiente(false);
             setKioscoError(
@@ -156,13 +153,9 @@ export default function PaginaPunto({
         if (data.code === 'KIOSCO_NO_REGISTRADO') {
           setKioscoPendiente(true);
           setKioscoError('');
-          setLoginUrl(`/login?next=${encodeURIComponent(`/punto/${id}`)}`);
           return;
         }
-        if (
-          data.code === 'KIOSCO_EQUIPO_NO_AUTORIZADO' ||
-          data.code === 'KIOSCO_SIN_RESPONSABLE'
-        ) {
+        if (data.code === 'KIOSCO_EQUIPO_NO_AUTORIZADO') {
           setKioscoPendiente(false);
           setKioscoError(
             typeof data.error === 'string'
@@ -241,43 +234,42 @@ export default function PaginaPunto({
     }
   }, [params, verificarEstado]);
 
-  const registrarKiosco = useCallback(async () => {
+  const registrarKiosco = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (registrandoKiosco) return;
     setRegistrandoKiosco(true);
     setKioscoError('');
     setKioscoMensaje('');
     try {
       const { id } = await params;
-      setLoginUrl(`/login?next=${encodeURIComponent(`/punto/${id}`)}`);
       const response = await fetch(`/api/puntos/${encodeURIComponent(id)}/kiosco`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codigo: codigoVinculacion }),
         cache: 'no-store',
       });
       const resultado: unknown = await response.json();
       const data = esObjeto(resultado) ? resultado : {};
       if (!response.ok) {
-        if (data.code === 'AUTH_REQUIRED') {
-          setKioscoMensaje('Inicia sesión con el empleado responsable y vuelve a registrar este equipo.');
-          return;
-        }
         setKioscoError(
           typeof data.error === 'string'
             ? data.error
-            : 'No se pudo registrar este equipo como kiosco.',
+            : 'No se pudo vincular este equipo como kiosco.',
         );
         return;
       }
       setKioscoPendiente(false);
-      setKioscoMensaje('Equipo vinculado a este punto.');
+      setCodigoVinculacion('');
+      setKioscoMensaje('Esta computadora quedó vinculada al punto.');
       void emitirRef.current?.();
     } catch (cause) {
       setKioscoError(
-        cause instanceof Error ? cause.message : 'No se pudo registrar este equipo como kiosco.',
+        cause instanceof Error ? cause.message : 'No se pudo vincular este equipo como kiosco.',
       );
     } finally {
       setRegistrandoKiosco(false);
     }
-  }, [params, registrandoKiosco]);
+  }, [codigoVinculacion, params, registrandoKiosco]);
 
   useEffect(() => {
     emitirRef.current = emitir;
@@ -370,26 +362,37 @@ export default function PaginaPunto({
           </div>
         </div>
 
-        {kioscoError ? (
+        {kioscoPendiente ? (
+          <div className="punto-kiosco-emision">
+            <p>Esta computadora todavía no está vinculada a este punto.</p>
+            <p>Solicita al administrador el código temporal de vinculación de este punto.</p>
+            {kioscoMensaje && <p role="status">{kioscoMensaje}</p>}
+            {kioscoError && <p role="alert">{kioscoError}</p>}
+            <form onSubmit={(event) => void registrarKiosco(event)}>
+              <label htmlFor="codigo-vinculacion-kiosco">Código de vinculación</label>
+              <input
+                id="codigo-vinculacion-kiosco"
+                value={codigoVinculacion}
+                onChange={(event) => setCodigoVinculacion(event.target.value)}
+                autoCapitalize="characters"
+                autoComplete="off"
+                maxLength={14}
+                spellCheck={false}
+                placeholder="XXXX-XXXX-XXXX"
+                required
+              />
+              <button type="submit" disabled={registrandoKiosco || !codigoVinculacion.trim()}>
+                {registrandoKiosco ? 'Vinculando equipo...' : 'Vincular esta computadora'}
+              </button>
+            </form>
+          </div>
+        ) : kioscoError ? (
           <>
             <p role="alert">{kioscoError}</p>
             <button type="button" onClick={() => void emitir()} disabled={cargando}>
               Volver a verificar equipo
             </button>
           </>
-        ) : kioscoPendiente ? (
-          <div className="punto-kiosco-emision">
-            <p>Este punto todavía no está vinculado a un equipo.</p>
-            {kioscoMensaje && <p role="status">{kioscoMensaje}</p>}
-            {loginUrl && <Link href={loginUrl}>Iniciar sesión con el empleado responsable</Link>}
-            <button
-              type="button"
-              onClick={() => void registrarKiosco()}
-              disabled={registrandoKiosco}
-            >
-              {registrandoKiosco ? 'Vinculando equipo...' : 'Registrar este equipo como kiosco'}
-            </button>
-          </div>
         ) : error ? (
           <>
             <p role="alert">{error}</p>
@@ -425,7 +428,8 @@ export default function PaginaPunto({
         )}
       </section>
       <p className="punto-kiosco-footnote">
-        El registro requiere una cuenta de empleado activa.
+        El QR solo se emite en la computadora vinculada. Cada fichaje requiere una cuenta de empleado
+        activa, el punto asignado y confirmación con Passkey.
       </p>
     </main>
   );

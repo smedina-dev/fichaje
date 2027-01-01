@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { crearClienteSupabaseNavegador } from '@/lib/supabase/client';
 
-export function ConfigurarContrasena({ destinoPosterior }: { destinoPosterior: string }) {
+export function ConfigurarContrasena() {
   const router = useRouter();
   const [contrasena, setContrasena] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
@@ -33,7 +33,7 @@ export function ConfigurarContrasena({ destinoPosterior }: { destinoPosterior: s
         setError(updateError.message);
         return;
       }
-      router.replace(destinoPosterior);
+      router.replace('/admin');
       router.refresh();
     } catch {
       setError('No se pudo actualizar la contraseña. Solicita un enlace nuevo e inténtalo otra vez.');
@@ -44,12 +44,9 @@ export function ConfigurarContrasena({ destinoPosterior }: { destinoPosterior: s
 
   return (
     <main>
-      <h1>Configurar contraseña</h1>
+      <h1>Configurar contraseña de administrador</h1>
       <section className="card">
-        <p>
-          Usa al menos 8 caracteres. Luego podrás ingresar con tu email y esta contraseña. Los
-          fichajes continúan requiriendo Passkey.
-        </p>
+        <p>Usa al menos 8 caracteres. Luego podrás ingresar con tu email y esta contraseña.</p>
         <form onSubmit={guardar}>
           <label htmlFor="nueva-contrasena">Nueva contraseña</label>
           <input

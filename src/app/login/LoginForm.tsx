@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { leerAsignacionUnicaKiosco } from '@/lib/kiosco-acceso';
 import { crearClienteSupabaseNavegador } from '@/lib/supabase/client';
 
 const rutaPunto =
@@ -34,14 +33,12 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
       setError('El enlace no es válido o venció. Solicita uno nuevo desde el dominio de producción.');
     } else if (errorCode === 'admin_password_only') {
       setError('El acceso con contraseña está habilitado solo para administradores.');
-    } else if (errorCode === 'password_access_not_allowed') {
-      setError('El acceso con contraseña está limitado a administradores y responsables activos de kiosco.');
     } else if (errorCode === 'invalid_password_recovery') {
       setError('El enlace para configurar la contraseña venció. Solicita uno nuevo.');
     }
   }, []);
 
-  async function ingresarContrasena(event: FormEvent<HTMLFormElement>) {
+  async function ingresarAdmin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCargando(true);
     setError('');
@@ -67,72 +64,13 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
         return;
       }
 
-      if (perfil?.rol === 'ADMIN' && perfil.estado === 'ACTIVO') {
-        router.replace('/admin');
-        router.refresh();
+      if (!perfil || perfil.rol !== 'ADMIN' || perfil.estado !== 'ACTIVO') {
+        await supabase.auth.signOut();
+        setError('El acceso con contraseña está habilitado solo para administradores activos.');
         return;
       }
 
-      if (perfil?.rol !== 'EMPLEADO' || perfil.estado !== 'ACTIVO') {
-        await supabase.auth.signOut();
-        setError('Solo administradores y responsables activos de kiosco pueden ingresar con contraseña.');
-        return;
-      }
-
-      const { data: empleado, error: empleadoError } = await supabase
-        .from('empleados')
-        .select('regla_puntos')
-        .eq('id', data.user.id)
-        .maybeSingle();
-      if (empleadoError) {
-        await supabase.auth.signOut();
-        setError('No se pudo verificar la asignación del empleado.');
-        return;
-      }
-
-      const asignacion = leerAsignacionUnicaKiosco(empleado?.regla_puntos);
-      if (!asignacion) {
-        await supabase.auth.signOut();
-        setError('Esta cuenta no es responsable activo de un kiosco.');
-        return;
-      }
-
-      const { data: punto, error: puntoError } = await supabase
-        .from('puntos_chequeo')
-        .select('id,locacion_id')
-        .eq('id', asignacion.puntoId)
-        .eq('kiosco_empleado_id', data.user.id)
-        .eq('activo', true)
-        .maybeSingle();
-      if (puntoError) {
-        await supabase.auth.signOut();
-        setError('No se pudo verificar el punto de kiosco asignado.');
-        return;
-      }
-      if (!punto || !asignacion.locaciones.includes(punto.locacion_id)) {
-        await supabase.auth.signOut();
-        setError('Esta cuenta no es responsable activo de un kiosco.');
-        return;
-      }
-
-      const { data: locacion, error: locacionError } = await supabase
-        .from('locaciones')
-        .select('id')
-        .eq('id', punto.locacion_id)
-        .eq('activa', true)
-        .maybeSingle();
-      if (locacionError) {
-        await supabase.auth.signOut();
-        setError('No se pudo verificar la locación del kiosco.');
-        return;
-      }
-      if (!locacion) {
-        await supabase.auth.signOut();
-        setError('La locación del kiosco está inactiva.');
-        return;
-      }
-
-      router.replace(`/punto/${punto.id}`);
+      router.replace('/admin');
       router.refresh();
     } catch {
       await supabase.auth.signOut();
@@ -147,7 +85,7 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
     setError('');
     setMensaje('');
     if (!email.trim()) {
-      setError('Ingresa el email de la cuenta para recibir el enlace de configuración.');
+      setError('Ingresa el email del administrador para recibir el enlace de configuración.');
       setCargando(false);
       return;
     }
@@ -277,12 +215,9 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
       {mensaje && <p role="status">{mensaje}</p>}
       {error && <p role="alert">{error}</p>}
       <section className="card">
-        <h2>Acceso con contraseña</h2>
-        <p>
-          Administradores y responsables activos de kiosco pueden ingresar con email y contraseña.
-          El responsable solo podrá vincular el equipo de su punto; para fichar sigue usando Passkey.
-        </p>
-        <form onSubmit={ingresarContrasena}>
+        <h2>Acceso de administración</h2>
+        <p>Usa el email de la cuenta administradora como usuario y su contraseña.</p>
+        <form onSubmit={ingresarAdmin}>
           <label htmlFor="admin-email">Usuario (email)</label>
           <input
             id="admin-email"
@@ -302,7 +237,7 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
             required
           />
           <button type="submit" disabled={cargando || !email || !password}>
-            {cargando ? 'Ingresando...' : 'Ingresar con contraseña'}
+            {cargando ? 'Ingresando...' : 'Ingresar como administrador'}
           </button>
           <button
             type="button"
