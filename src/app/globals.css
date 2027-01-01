@@ -411,7 +411,8 @@ fieldset {
 }
 
 .vacation-summary {
-  grid-template-columns: 1fr auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.55rem 1rem;
   padding: 1rem;
@@ -1488,17 +1489,17 @@ body:has(.punto-kiosco-light),
 
 :root {
   color-scheme: light;
-  --bg: #efede6;
-  --surface: #fffefa;
-  --surface-raised: #f7f5ef;
-  --surface-soft: #e8e4d9;
-  --border: #d9d4c8;
-  --text: #20251f;
-  --muted: #687067;
-  --accent: #a77d12;
-  --accent-strong: #d8b63f;
-  --danger: #a1373a;
-  --warning: #8d640e;
+  --bg: #f4efdf;
+  --surface: #fffdf6;
+  --surface-raised: #fff8e8;
+  --surface-soft: #e9e0ca;
+  --border: #d3c49e;
+  --text: #1d261d;
+  --muted: #3b4937;
+  --accent: #87620b;
+  --accent-strong: #dbb842;
+  --danger: #842e27;
+  --warning: #72510c;
 }
 
 html,
@@ -2490,5 +2491,354 @@ body:has(.punto-kiosco-light),
   .site-footer {
     flex-direction: column;
     gap: 0.25rem;
+  }
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 82% 0%, rgba(219, 184, 66, 0.12), transparent 34rem),
+    var(--bg);
+  color: var(--text);
+}
+
+.site-header {
+  border-bottom: 1px solid rgba(219, 184, 66, 0.42);
+  box-shadow: 0 8px 26px rgba(16, 25, 17, 0.16);
+}
+
+.brand-copy span,
+.site-nav a {
+  color: #f2ebd5;
+}
+
+.site-nav a:hover,
+.site-nav a:focus-visible {
+  color: #f0cf63;
+}
+
+main:not(.punto-kiosco-main) {
+  color: var(--text);
+}
+
+p,
+small {
+  color: var(--muted);
+}
+
+label,
+legend {
+  color: #283426;
+}
+
+a {
+  color: #71520a;
+}
+
+a:hover {
+  color: #493508;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #5b5038;
+  opacity: 1;
+}
+
+button:disabled,
+.login-card button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled,
+option:disabled {
+  color: #626262;
+}
+
+button:disabled,
+.login-card button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  border-color: #d5d1c8;
+  background-color: #e8e5de;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #a87b0c;
+  outline-offset: 3px;
+}
+
+.card {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(40, 35, 22, 0.075);
+}
+
+.site-footer {
+  color: #3b4937;
+}
+
+.home-hero p,
+.home-hero small,
+.home-hero .eyebrow span {
+  color: #eee5ca;
+}
+
+.home-hero-visual .home-visual-heading {
+  color: #e8dfc7;
+}
+
+.home-tile p,
+.home-tile span,
+.home-tile small {
+  color: #453b25;
+}
+
+li,
+.schedule-copy-days label {
+  color: #3b4937;
+}
+
+label:has(input[type="checkbox"]):not(.weekday-toggle) {
+  color: #283426;
+}
+
+label:has(input[type="checkbox"]:disabled):not(.weekday-toggle) {
+  color: #626262;
+}
+
+.employee-edit-form .employee-inline-check {
+  color: #283426;
+}
+
+.employee-schedule-copy {
+  border-color: #d3c49e;
+  background: #f7f0dc;
+}
+
+.admin-heading-copy .eyebrow,
+.admin-account-info > span,
+.admin-passkey-link,
+.admin-section-tab span,
+.admin-subsection-tabs button,
+.employee-create-form .compact-field,
+.employee-edit-form .compact-field,
+.weekday-hours label,
+.employee-edit-form .schedule-field,
+.employee-record > summary span,
+.vacation-summary span,
+.admin-summary-card span,
+.admin-summary-card small,
+.admin-summary-table td {
+  color: #3b4937;
+}
+
+.admin-heading-copy .eyebrow span {
+  color: #73560f;
+}
+
+.admin-account-info strong,
+.employee-create-form > h3,
+.employee-edit-section h3,
+.weekday-toggle span {
+  color: #202b20;
+}
+
+.admin-section-tab-active span {
+  color: #f0dfaa;
+}
+
+.admin-subsection-tabs button.admin-subsection-active {
+  color: #f0dfaa;
+}
+
+.employee-record > summary strong,
+.vacation-summary strong,
+.admin-summary-card strong {
+  color: #6d5009;
+}
+
+.admin-summary-table th {
+  color: #3d3215;
+}
+
+.login-page {
+  padding-top: clamp(1.5rem, 4vw, 3.5rem);
+  padding-bottom: 2rem;
+}
+
+.login-heading {
+  max-width: 760px;
+  margin-bottom: 1.65rem;
+}
+
+.login-heading .eyebrow {
+  margin-bottom: 0.8rem;
+  color: #73560f;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.login-heading .eyebrow span {
+  padding: 0 0.3rem;
+  color: #88733c;
+}
+
+.login-heading h1 {
+  margin-bottom: 0.55rem;
+  color: #1d261d;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2.4rem, 6vw, 4rem);
+  letter-spacing: -0.045em;
+}
+
+.login-intro {
+  max-width: 54ch;
+  margin-bottom: 0;
+  font-size: 1.05rem;
+}
+
+.login-feedback {
+  display: grid;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.login-feedback p {
+  margin: 0;
+}
+
+.login-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1.1rem;
+}
+
+.login-card {
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: clamp(1.2rem, 2.5vw, 1.8rem);
+  border-radius: 16px;
+}
+
+.login-card-heading {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.login-card-kicker {
+  color: #73560f;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.login-card h2 {
+  margin: 0;
+  color: #202b20;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.65rem;
+}
+
+.login-card > p {
+  margin: 0;
+}
+
+.login-card h3 {
+  margin: 0.25rem 0 0;
+  color: #293629;
+  font-size: 0.95rem;
+}
+
+.login-card form,
+.login-email-options {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.login-email-options {
+  margin-top: 0.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d9cba9;
+}
+
+.login-card input {
+  min-height: 46px;
+  border-color: #cbbd96;
+  border-radius: 9px;
+  background: #fffef9;
+}
+
+.login-card button {
+  min-height: 46px;
+  border-radius: 9px;
+}
+
+.login-card .login-passkey-button {
+  min-height: 52px;
+  border-color: #202b20;
+  background: #202b20;
+  color: #fff8e8;
+  font-weight: 750;
+}
+
+.login-card .login-passkey-button:hover:not(:disabled) {
+  border-color: #344333;
+  background: #344333;
+}
+
+.login-card .button-secondary {
+  border-color: #b8a975;
+  background: #f8f2e2;
+  color: #3d3215;
+}
+
+.login-card .button-secondary:hover:not(:disabled) {
+  border-color: #87620b;
+  background: #f1e7c9;
+  color: #2b240f;
+}
+
+.punto-kiosco-main,
+.punto-kiosco-main p,
+.punto-kiosco-main small,
+.punto-kiosco-main label {
+  color: #f1e8ce;
+}
+
+.punto-kiosco-main .eyebrow,
+.punto-kiosco-main .punto-kiosco-reloj,
+.punto-kiosco-main .punto-kiosco-theme-switch span,
+.punto-kiosco-main .punto-kiosco-reloj span {
+  color: #e1c358;
+}
+
+.punto-kiosco-light,
+.punto-kiosco-light .punto-kiosco-panel p,
+.punto-kiosco-light .punto-kiosco-panel small,
+.punto-kiosco-light .punto-kiosco-panel label,
+.punto-kiosco-light .punto-kiosco-theme-switch span,
+.punto-kiosco-light .punto-kiosco-reloj span,
+.punto-kiosco-light .punto-kiosco-footnote {
+  color: #263426;
+}
+
+.punto-kiosco-light .eyebrow,
+.punto-kiosco-light .punto-kiosco-reloj {
+  color: #70520a;
+}
+
+@media (max-width: 760px) {
+  .login-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .login-page {
+    padding-top: 1.25rem;
   }
 }

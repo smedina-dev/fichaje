@@ -207,85 +207,112 @@ export function LoginForm({ appBaseUrl }: { appBaseUrl: string | null }) {
   }
 
   return (
-    <main>
-      <h1>Ingresar a Fichaje</h1>
-      {solicitandoRecuperacion && !mensaje && !error && (
-        <p role="status">Enviando solicitud de recuperación...</p>
-      )}
-      {mensaje && <p role="status">{mensaje}</p>}
-      {error && <p role="alert">{error}</p>}
-      <section className="card">
-        <h2>Acceso de administración</h2>
-        <p>Usa el email de la cuenta administradora como usuario y su contraseña.</p>
-        <form onSubmit={ingresarAdmin}>
-          <label htmlFor="admin-email">Usuario (email)</label>
-          <input
-            id="admin-email"
-            type="email"
-            autoComplete="username"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-          <label htmlFor="admin-password">Contraseña</label>
-          <input
-            id="admin-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-          <button type="submit" disabled={cargando || !email || !password}>
-            {cargando ? 'Ingresando...' : 'Ingresar como administrador'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void configurarContrasena()}
-            disabled={cargando || !email}
-          >
-            {solicitandoRecuperacion
-              ? 'Enviando solicitud...'
-              : 'Establecer o restablecer contraseña'}
-          </button>
-        </form>
-      </section>
-      <section className="card">
-        <h2>Acceso de empleados</h2>
-        <p>
-          Los empleados ingresan con el enlace al email o Passkey. Cada fichaje requiere confirmar
-          la identidad con Passkey.
+    <main className="login-page">
+      <header className="login-heading">
+        <p className="eyebrow">Marcovecchio Bikes <span>/</span> Acceso seguro</p>
+        <h1>Ingresar a Fichaje</h1>
+        <p className="login-intro">
+          Accede a tu jornada o administra el equipo desde una experiencia segura y simple.
         </p>
-        <div>
-          <label htmlFor="email-empleado">Email de la cuenta</label>
-          <input
-            id="email-empleado"
-            type="email"
-            autoComplete="email"
-            value={emailEmpleado}
-            onChange={(event) => setEmailEmpleado(event.target.value)}
-            required
-          />
-          <button
-            type="button"
-            onClick={() => void enviarEnlace('ingresar')}
-            disabled={cargando || !emailEmpleado}
-          >
-            {cargando ? 'Enviando...' : 'Enviar enlace para ingresar'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void enviarEnlace('registrar-passkey')}
-            disabled={cargando || !emailEmpleado}
-          >
-            Enviar enlace para registrar Passkey
-          </button>
+      </header>
+      {(solicitandoRecuperacion || mensaje || error) && (
+        <div className="login-feedback" aria-live="polite">
+          {solicitandoRecuperacion && !mensaje && !error && (
+            <p role="status">Enviando solicitud de recuperación...</p>
+          )}
+          {mensaje && <p role="status">{mensaje}</p>}
+          {error && <p role="alert">{error}</p>}
         </div>
-        <h3>Ingresar con Passkey</h3>
-        <button type="button" onClick={continuarConPasskey} disabled={cargando}>
-          {cargando ? 'Procesando...' : 'Continuar con Passkey'}
-        </button>
-      </section>
+      )}
+      <div className="login-grid">
+        <section className="card login-card login-card-employee">
+          <div className="login-card-heading">
+            <span className="login-card-kicker">Acceso de uso diario</span>
+            <h2>Empleados</h2>
+          </div>
+          <p>
+            Usa tu Passkey para ingresar. Si es tu primer acceso, solicita por email el enlace para
+            registrarla.
+          </p>
+          <h3>Ingresar con Passkey</h3>
+          <button
+            className="login-passkey-button"
+            type="button"
+            onClick={continuarConPasskey}
+            disabled={cargando}
+          >
+            {cargando ? 'Procesando...' : 'Continuar con Passkey'}
+          </button>
+          <div className="login-email-options">
+            <h3>O usa tu email</h3>
+            <label htmlFor="email-empleado">Email de la cuenta</label>
+            <input
+              id="email-empleado"
+              type="email"
+              autoComplete="email"
+              value={emailEmpleado}
+              onChange={(event) => setEmailEmpleado(event.target.value)}
+              required
+            />
+            <button
+              className="button-secondary"
+              type="button"
+              onClick={() => void enviarEnlace('ingresar')}
+              disabled={cargando || !emailEmpleado}
+            >
+              {cargando ? 'Enviando...' : 'Enviar enlace para ingresar'}
+            </button>
+            <button
+              className="button-secondary"
+              type="button"
+              onClick={() => void enviarEnlace('registrar-passkey')}
+              disabled={cargando || !emailEmpleado}
+            >
+              Enviar enlace para registrar Passkey
+            </button>
+          </div>
+        </section>
+        <section className="card login-card login-card-admin">
+          <div className="login-card-heading">
+            <span className="login-card-kicker">Gestión del sistema</span>
+            <h2>Administración</h2>
+          </div>
+          <p>Ingresa con el email de la cuenta administradora y su contraseña.</p>
+          <form onSubmit={ingresarAdmin}>
+            <label htmlFor="admin-email">Usuario (email)</label>
+            <input
+              id="admin-email"
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+            <label htmlFor="admin-password">Contraseña</label>
+            <input
+              id="admin-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+            <button type="submit" disabled={cargando || !email || !password}>
+              {cargando ? 'Ingresando...' : 'Ingresar como administrador'}
+            </button>
+            <button
+              className="button-secondary"
+              type="button"
+              onClick={() => void configurarContrasena()}
+              disabled={cargando || !email}
+            >
+              {solicitandoRecuperacion
+                ? 'Enviando solicitud...'
+                : 'Establecer o restablecer contraseña'}
+            </button>
+          </form>
+        </section>
+      </div>
     </main>
   );
 }
