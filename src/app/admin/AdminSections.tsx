@@ -32,7 +32,7 @@ type JornadaResumen = {
 
 const secciones: { id: SeccionAdmin; titulo: string; detalle: string }[] = [
   { id: 'empleados', titulo: 'Empleados', detalle: 'Altas y modificaciones' },
-  { id: 'locaciones', titulo: 'Locaciones y accesos', detalle: 'Puntos QR y permisos' },
+  { id: 'locaciones', titulo: 'Locaciones y kioscos', detalle: 'Puntos y códigos QR' },
   { id: 'resumenes', titulo: 'Resúmenes', detalle: 'Dotación y horas planificadas' },
 ];
 
@@ -80,12 +80,7 @@ export function AdminSections() {
         aria-labelledby={`admin-tab-${seccion}`}
       >
         {seccion === 'empleados' && <EmpleadosPanel />}
-        {seccion === 'locaciones' && (
-          <>
-            <LocacionesPanel />
-            <EmpleadosPanel soloAccesos />
-          </>
-        )}
+        {seccion === 'locaciones' && <LocacionesPanel />}
         {seccion === 'resumenes' && <ResumenPanel />}
       </div>
     </section>

@@ -54,7 +54,7 @@ function esFechaISOValida(value: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean }) {
+export function EmpleadosPanel() {
   const supabase = useMemo(() => crearClienteSupabaseNavegador(), []);
   const [vistaEmpleado, setVistaEmpleado] = useState<'alta' | 'modificar'>('alta');
   const [perfiles, setPerfiles] = useState<PerfilEmpleado[]>([]);
@@ -63,8 +63,7 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
   const [hijos, setHijos] = useState<HijoEmpleado[]>([]);
   const [locaciones, setLocaciones] = useState<LocacionConfig[]>([]);
   const [puntos, setPuntos] = useState<PuntoConfig[]>([]);
-  const [puntoAltaId, setPuntoAltaId] = useState('');
-  const [accesosEmpleados, setAccesosEmpleados] = useState<Record<string, string>>({});
+  const [puntosAltaIds, setPuntosAltaIds] = useState<string[]>([]);
   const [email, setEmail] = useState('');
   const [nombre, setNombre] = useState('');
   const [apellido, setApellido] = useState('');
@@ -131,29 +130,21 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
       const empleadosData = empleadosResult.data ?? [];
       setLocaciones(locacionesData);
       setPuntos(puntosData);
-      setAccesosEmpleados(
-        Object.fromEntries(
-          empleadosData.map((empleado: EmpleadoConfig) => [
-            empleado.id,
-            Array.isArray(empleado.regla_puntos?.puntos) &&
-            empleado.regla_puntos.puntos.length === 1 &&
-            typeof empleado.regla_puntos.puntos[0] === 'string'
-              ? empleado.regla_puntos.puntos[0]
-              : '',
-          ]),
-        ),
-      );
       const locacionesActivas = new Set(
         locacionesData.filter((locacion) => locacion.activa).map(({ id }) => id),
       );
       const puntosActivos = puntosData.filter(
         (punto) => punto.activo && locacionesActivas.has(punto.locacion_id),
       );
-      setPuntoAltaId((actual) =>
-        puntosActivos.some((punto) => punto.id === actual)
-          ? actual
-          : puntosActivos[0]?.id ?? '',
-      );
+      setPuntosAltaIds((actuales) => {
+        const idsPuntosActivos = new Set(puntosActivos.map(({ id }) => id));
+        const seleccionados = actuales.filter((id) => idsPuntosActivos.has(id));
+        return seleccionados.length > 0
+          ? seleccionados
+          : puntosActivos[0]
+            ? [puntosActivos[0].id]
+            : [];
+      });
     }
     setCargandoLista(false);
   }, [supabase]);
@@ -213,50 +204,13 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
     }));
   }
 
-  async function guardarAccesoEmpleado(empleadoId: string) {
-    const puntoId = accesosEmpleados[empleadoId] ?? '';
-    const punto = puntos.find(
-      (item) =>
-        item.id === puntoId &&
-        item.activo &&
-        locaciones.some((locacion) => locacion.id === item.locacion_id && locacion.activa),
-    );
-    if (!punto) {
-      setError('Asigna al empleado un punto de fichaje activo.');
-      return;
-    }
-
-    setCargando(true);
-    setError('');
-    setMensaje('');
-    const { error: updateError } = await supabase
-      .from('empleados')
-      .update({
-        regla_puntos: {
-          locaciones: [punto.locacion_id],
-          puntos: [punto.id],
-          modo: 'RESTRINGIDO',
-        },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', empleadoId);
-
-    if (updateError) {
-      setError(`No se pudo guardar el punto permitido: ${updateError.message}`);
-    } else {
-      setMensaje('Punto de fichaje permitido actualizado.');
-      await cargarEmpleados();
-    }
-    setCargando(false);
-  }
-
   async function crearEmpleado(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCargando(true);
     setError('');
     setMensaje('');
-    if (!puntoAltaId) {
-      setError('Selecciona un punto de fichaje activo para este empleado.');
+    if (puntosAltaIds.length === 0) {
+      setError('Selecciona al menos un punto de fichaje activo para este empleado.');
       setCargando(false);
       return;
     }
@@ -304,7 +258,7 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
       permite_extras_remotas: permiteExtrasRemotas,
       dias_vacaciones_tomados: diasVacacionesTomados,
       dias_efectivamente_trabajados: diasEfectivamenteTrabajados ?? 0,
-      punto_permitido_id: puntoAltaId,
+      puntos_permitidos_ids: puntosAltaIds,
       tolerancia_llegada_minutos: tolerancia,
       horarios: Object.entries(horarios).map(([dia, horario]) => ({
         dia_semana: Number(dia),
@@ -390,8 +344,7 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
 
   return (
     <>
-      {!soloAccesos && (
-        <div className="admin-subsection-tabs" role="tablist" aria-label="Gestión de empleados">
+      <div className="admin-subsection-tabs" role="tablist" aria-label="Gestión de empleados">
           <button
             type="button"
             role="tab"
@@ -418,9 +371,8 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
           >
             Modificación
           </button>
-        </div>
-      )}
-      {!soloAccesos && vistaEmpleado === 'alta' && (
+      </div>
+      {vistaEmpleado === 'alta' && (
       <section className="card">
         <h2>Alta de empleado</h2>
         <p>Se enviará un enlace al email para que registre su Passkey en su propio dispositivo.</p>
@@ -674,33 +626,47 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
             Permitir horas extra remotas
           </label>
 
-          <label htmlFor="punto-permitido-alta">Punto de fichaje asignado</label>
-          <select
-            id="punto-permitido-alta"
-            value={puntoAltaId}
-            onChange={(event) => setPuntoAltaId(event.target.value)}
-            required
-          >
-            <option value="">Selecciona un punto activo</option>
-            {puntos
-              .filter(
-                (punto) =>
-                  punto.activo &&
-                  locaciones.some(
-                    (locacion) => locacion.id === punto.locacion_id && locacion.activa,
-                  ),
-              )
-              .map((punto) => (
-                <option key={punto.id} value={punto.id}>
-                  {locaciones.find((locacion) => locacion.id === punto.locacion_id)?.nombre}
-                  {' — '}
-                  {punto.nombre}
-                </option>
-              ))}
-          </select>
-          {puntos.filter((punto) => punto.activo).length === 0 && (
-            <p>Primero crea un punto de fichaje activo.</p>
-          )}
+          <fieldset>
+            <legend>Puntos de fichaje habilitados</legend>
+            <p>El empleado podrá iniciar y terminar su jornada en cualquiera de los puntos seleccionados.</p>
+            <div className="schedule-copy-days">
+              {puntos
+                .filter(
+                  (punto) =>
+                    punto.activo &&
+                    locaciones.some(
+                      (locacion) => locacion.id === punto.locacion_id && locacion.activa,
+                    ),
+                )
+                .map((punto) => (
+                  <label key={punto.id}>
+                    <input
+                      type="checkbox"
+                      checked={puntosAltaIds.includes(punto.id)}
+                      onChange={(event) =>
+                        setPuntosAltaIds((actuales) =>
+                          event.target.checked
+                            ? [...new Set([...actuales, punto.id])]
+                            : actuales.filter((id) => id !== punto.id),
+                        )
+                      }
+                    />
+                    {locaciones.find((locacion) => locacion.id === punto.locacion_id)?.nombre}
+                    {' — '}
+                    {punto.nombre}
+                  </label>
+                ))}
+            </div>
+            {puntos.filter(
+              (punto) =>
+                punto.activo &&
+                locaciones.some(
+                  (locacion) => locacion.id === punto.locacion_id && locacion.activa,
+                ),
+            ).length === 0 && (
+              <p>Primero crea un punto de fichaje activo.</p>
+            )}
+          </fieldset>
 
           <button type="submit" disabled={cargando}>
             {cargando ? 'Creando empleado...' : 'Crear empleado e invitar'}
@@ -711,12 +677,9 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
       </section>
       )}
 
-      {(soloAccesos || vistaEmpleado === 'modificar') && (
+      {vistaEmpleado === 'modificar' && (
       <section className="card">
-        <h2>{soloAccesos ? 'Accesos por empleado' : 'Modificar empleados'}</h2>
-        {soloAccesos && (
-          <p>Asigna exactamente un punto activo a cada empleado. El servidor rechazará fichajes desde otros puntos.</p>
-        )}
+        <h2>Modificar empleados</h2>
         <button
           type="button"
           onClick={() => void cargarEmpleados()}
@@ -751,62 +714,19 @@ export function EmpleadosPanel({ soloAccesos = false }: { soloAccesos?: boolean 
                       )}
                     </summary>
                     <div className="employee-record-content">
-                      {!soloAccesos && empleado && jornada ? (
+                      {empleado && jornada ? (
                         <EmpleadoEditor
                           key={perfil.id}
                           perfil={perfil}
                           empleado={empleado}
                           jornada={jornada}
                           hijos={hijosPorEmpleado.get(perfil.id) ?? []}
+                          locaciones={locaciones}
+                          puntos={puntos}
                           onSaved={cargarEmpleados}
                         />
-                      ) : !soloAccesos && (
+                      ) : (
                         <p role="alert">No se pudo cargar la jornada de este empleado.</p>
-                      )}
-                      {soloAccesos && empleado && (
-                        <fieldset className="employee-location-access">
-                          <legend>Punto de fichaje asignado</legend>
-                          <label htmlFor={`punto-empleado-${empleado.id}`}>
-                            Punto permitido
-                          </label>
-                          <select
-                            id={`punto-empleado-${empleado.id}`}
-                            value={accesosEmpleados[empleado.id] ?? ''}
-                            onChange={(event) =>
-                              setAccesosEmpleados((actuales) => ({
-                                ...actuales,
-                                [empleado.id]: event.target.value,
-                              }))
-                            }
-                          >
-                            <option value="">Selecciona un punto activo</option>
-                            {puntos
-                              .filter(
-                                (punto) =>
-                                  punto.activo &&
-                                  locaciones.some(
-                                    (locacion) =>
-                                      locacion.id === punto.locacion_id && locacion.activa,
-                                  ),
-                              )
-                              .map((punto) => (
-                                <option key={punto.id} value={punto.id}>
-                                  {locaciones.find(
-                                    (locacion) => locacion.id === punto.locacion_id,
-                                  )?.nombre}
-                                  {' — '}
-                                  {punto.nombre}
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={cargando}
-                            onClick={() => void guardarAccesoEmpleado(empleado.id)}
-                          >
-                            Guardar punto permitido
-                          </button>
-                        </fieldset>
                       )}
                     </div>
                   </details>

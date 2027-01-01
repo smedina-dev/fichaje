@@ -77,6 +77,19 @@ export type HijoEmpleado = {
   fecha_nacimiento: string;
 };
 
+type LocacionPunto = {
+  id: string;
+  nombre: string;
+  activa: boolean;
+};
+
+type PuntoEmpleado = {
+  id: string;
+  locacion_id: string;
+  nombre: string;
+  activo: boolean;
+};
+
 type HijoForm = {
   clave: string;
   nombre: string;
@@ -88,6 +101,8 @@ type Props = {
   empleado: EmpleadoConfig;
   jornada: JornadaEmpleado;
   hijos: HijoEmpleado[];
+  locaciones: LocacionPunto[];
+  puntos: PuntoEmpleado[];
   onSaved: () => Promise<void>;
 };
 
@@ -134,7 +149,15 @@ function valorEntero(value: number | null | undefined, fallback = 0) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-export function EmpleadoEditor({ perfil, empleado, jornada, hijos, onSaved }: Props) {
+export function EmpleadoEditor({
+  perfil,
+  empleado,
+  jornada,
+  hijos,
+  locaciones,
+  puntos,
+  onSaved,
+}: Props) {
   const [nombre, setNombre] = useState(perfil.nombre);
   const [apellido, setApellido] = useState(perfil.apellido);
   const [dni, setDni] = useState(perfil.dni ?? '');
@@ -146,6 +169,9 @@ export function EmpleadoEditor({ perfil, empleado, jornada, hijos, onSaved }: Pr
   const [politicaRemota, setPoliticaRemota] = useState(empleado.politica_remota);
   const [permiteExtrasRemotas, setPermiteExtrasRemotas] = useState(
     empleado.permite_extras_remotas,
+  );
+  const [puntosPermitidosIds, setPuntosPermitidosIds] = useState<string[]>(() =>
+    [...new Set(empleado.regla_puntos?.puntos ?? [])],
   );
   const [tolerancia, setTolerancia] = useState(
     valorEntero(jornada.tolerancia_llegada_minutos),
@@ -243,6 +269,24 @@ export function EmpleadoEditor({ perfil, empleado, jornada, hijos, onSaved }: Pr
       setGuardando(false);
       return;
     }
+    const puntosSeleccionados = puntosPermitidosIds.map((id) =>
+      puntos.find((punto) => punto.id === id),
+    );
+    if (
+      puntosPermitidosIds.length === 0 ||
+      puntosSeleccionados.some(
+        (punto) =>
+          !punto ||
+          !punto.activo ||
+          !locaciones.some(
+            (locacion) => locacion.id === punto.locacion_id && locacion.activa,
+          ),
+      )
+    ) {
+      setError('Asigna al empleado al menos un punto activo y quita los puntos inactivos.');
+      setGuardando(false);
+      return;
+    }
 
     try {
       const response = await fetch('/api/admin/empleados', {
@@ -263,6 +307,7 @@ export function EmpleadoEditor({ perfil, empleado, jornada, hijos, onSaved }: Pr
           empleado: {
             politica_remota: politicaRemota,
             permite_extras_remotas: permiteExtrasRemotas,
+            puntos_permitidos_ids: puntosPermitidosIds,
             vacaciones: {
               periodo,
               dias_vigentes: diasVigentes,
@@ -389,6 +434,42 @@ export function EmpleadoEditor({ perfil, empleado, jornada, hijos, onSaved }: Pr
         >
           Agregar hijo
         </button>
+      </section>
+
+      <section className="employee-edit-section">
+        <h3>Puntos de fichaje habilitados</h3>
+        <p>
+          El empleado podrá iniciar y terminar su jornada en cualquiera de los puntos marcados,
+          por ejemplo comenzar en el local y finalizar en el galpón.
+        </p>
+        <div className="schedule-copy-days">
+          {puntos.map((punto) => {
+            const locacion = locaciones.find((item) => item.id === punto.locacion_id);
+            const puntoActivo = punto.activo && Boolean(locacion?.activa);
+            const seleccionado = puntosPermitidosIds.includes(punto.id);
+            return (
+              <label key={punto.id}>
+                <input
+                  type="checkbox"
+                  checked={seleccionado}
+                  disabled={!puntoActivo && !seleccionado}
+                  onChange={(event) =>
+                    setPuntosPermitidosIds((actuales) =>
+                      event.target.checked
+                        ? [...new Set([...actuales, punto.id])]
+                        : actuales.filter((id) => id !== punto.id),
+                    )
+                  }
+                />
+                {locacion?.nombre ?? 'Locación desconocida'}
+                {' — '}
+                {punto.nombre}
+                {!puntoActivo && ' (inactivo)'}
+              </label>
+            );
+          })}
+        </div>
+        {puntos.length === 0 && <p>No hay puntos de fichaje cargados.</p>}
       </section>
 
       <section className="employee-edit-section">

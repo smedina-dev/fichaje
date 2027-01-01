@@ -133,8 +133,25 @@ export async function POST(request: NextRequest) {
   const diasVacacionesTomados = body.dias_vacaciones_tomados;
   const diasEfectivamenteTrabajados = body.dias_efectivamente_trabajados;
   const horariosRaw = body.horarios;
-  const puntoPermitidoId =
-    typeof body.punto_permitido_id === 'string' ? body.punto_permitido_id : '';
+  const puntosPermitidosRaw = Array.isArray(body.puntos_permitidos_ids)
+    ? body.puntos_permitidos_ids
+    : typeof body.punto_permitido_id === 'string'
+      ? [body.punto_permitido_id]
+      : [];
+  const puntosPermitidosIds = puntosPermitidosRaw.filter(
+    (puntoId): puntoId is string =>
+      typeof puntoId === 'string' && formatoUuid.test(puntoId),
+  ).map((puntoId) => puntoId.toLowerCase());
+  if (
+    puntosPermitidosIds.length === 0 ||
+    puntosPermitidosIds.length !== puntosPermitidosRaw.length
+  ) {
+    return NextResponse.json(
+      { error: 'Selecciona al menos un punto de fichaje activo.' },
+      { status: 400 },
+    );
+  }
+  const puntosPermitidosUnicos = [...new Set(puntosPermitidosIds)];
 
   if (!dni) {
     return NextResponse.json({ error: 'El DNI es obligatorio.' }, { status: 400 });
@@ -160,7 +177,6 @@ export async function POST(request: NextRequest) {
     !Number.isInteger(tolerancia) ||
     tolerancia < 0 ||
     tolerancia > 240 ||
-    !formatoUuid.test(puntoPermitidoId) ||
     !Array.isArray(horariosRaw) ||
     horariosRaw.length === 0
   ) {
@@ -232,39 +248,43 @@ export async function POST(request: NextRequest) {
   const serviceClient = createClient(url, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const { data: puntoPermitido, error: puntoPermitidoError } = await serviceClient
+  const { data: puntosPermitidos, error: puntosPermitidosError } = await serviceClient
     .from('puntos_chequeo')
     .select('id,locacion_id')
-    .eq('id', puntoPermitidoId)
-    .eq('activo', true)
-    .maybeSingle();
-  if (puntoPermitidoError) {
+    .in('id', puntosPermitidosUnicos)
+    .eq('activo', true);
+  if (puntosPermitidosError) {
     return NextResponse.json(
-      { error: 'No se pudo validar el punto seleccionado.' },
+      { error: 'No se pudieron validar los puntos seleccionados.' },
       { status: 500 },
     );
   }
-  if (!puntoPermitido) {
+  if (!puntosPermitidos || puntosPermitidos.length !== puntosPermitidosUnicos.length) {
     return NextResponse.json(
-      { error: 'Selecciona un punto activo existente.' },
+      { error: 'Todos los puntos seleccionados deben existir y estar activos.' },
       { status: 400 },
     );
   }
-  const { data: locacionPermitida, error: locacionPermitidaError } = await serviceClient
+  const locacionesPermitidasIds = [...new Set(
+    puntosPermitidos.map((punto) => punto.locacion_id),
+  )];
+  const { data: locacionesPermitidas, error: locacionesPermitidasError } = await serviceClient
     .from('locaciones')
     .select('id')
-    .eq('id', puntoPermitido.locacion_id)
-    .eq('activa', true)
-    .maybeSingle();
-  if (locacionPermitidaError) {
+    .in('id', locacionesPermitidasIds)
+    .eq('activa', true);
+  if (locacionesPermitidasError) {
     return NextResponse.json(
-      { error: 'No se pudo validar la locación del punto seleccionado.' },
+      { error: 'No se pudieron validar las locaciones seleccionadas.' },
       { status: 500 },
     );
   }
-  if (!locacionPermitida) {
+  if (
+    !locacionesPermitidas ||
+    locacionesPermitidas.length !== locacionesPermitidasIds.length
+  ) {
     return NextResponse.json(
-      { error: 'El punto pertenece a una locación inactiva.' },
+      { error: 'Cada punto seleccionado debe pertenecer a una locación activa.' },
       { status: 400 },
     );
   }
@@ -399,8 +419,8 @@ export async function POST(request: NextRequest) {
         : null,
     },
     regla_puntos: {
-      locaciones: [puntoPermitido.locacion_id],
-      puntos: [puntoPermitido.id],
+      locaciones: locacionesPermitidasIds,
+      puntos: puntosPermitidosUnicos,
       modo: 'RESTRINGIDO',
     },
   });
@@ -469,6 +489,25 @@ export async function PATCH(request: NextRequest) {
   const politicaRemota =
     typeof empleado.politica_remota === 'string' ? empleado.politica_remota : '';
   const permiteExtrasRemotas = empleado.permite_extras_remotas;
+  const puntosPermitidosRaw: unknown[] = Array.isArray(empleado.puntos_permitidos_ids)
+    ? empleado.puntos_permitidos_ids
+    : [];
+  const puntosPermitidosIds = puntosPermitidosRaw
+    .filter(
+      (puntoId): puntoId is string =>
+        typeof puntoId === 'string' && formatoUuid.test(puntoId),
+    )
+    .map((puntoId) => puntoId.toLowerCase());
+  if (
+    puntosPermitidosIds.length === 0 ||
+    puntosPermitidosIds.length !== puntosPermitidosRaw.length
+  ) {
+    return NextResponse.json(
+      { error: 'Asigna al empleado al menos un punto de fichaje activo.' },
+      { status: 400 },
+    );
+  }
+  const puntosPermitidosUnicos = [...new Set(puntosPermitidosIds)];
 
   if (!dni) {
     return NextResponse.json({ error: 'El DNI es obligatorio.' }, { status: 400 });
@@ -570,6 +609,47 @@ export async function PATCH(request: NextRequest) {
   }
 
   const supabase = await crearClienteSupabaseServidor();
+  const { data: puntosPermitidos, error: puntosError } = await supabase
+    .from('puntos_chequeo')
+    .select('id,locacion_id')
+    .in('id', puntosPermitidosUnicos)
+    .eq('activo', true);
+  if (puntosError) {
+    return NextResponse.json(
+      { error: 'No se pudieron validar los puntos seleccionados.' },
+      { status: 500 },
+    );
+  }
+  if (!puntosPermitidos || puntosPermitidos.length !== puntosPermitidosUnicos.length) {
+    return NextResponse.json(
+      { error: 'Todos los puntos seleccionados deben existir y estar activos.' },
+      { status: 400 },
+    );
+  }
+  const locacionesPermitidasIds = [...new Set(
+    puntosPermitidos.map((punto) => punto.locacion_id),
+  )];
+  const { data: locacionesPermitidas, error: locacionesError } = await supabase
+    .from('locaciones')
+    .select('id')
+    .in('id', locacionesPermitidasIds)
+    .eq('activa', true);
+  if (locacionesError) {
+    return NextResponse.json(
+      { error: 'No se pudieron validar las locaciones de los puntos.' },
+      { status: 500 },
+    );
+  }
+  if (
+    !locacionesPermitidas ||
+    locacionesPermitidas.length !== locacionesPermitidasIds.length
+  ) {
+    return NextResponse.json(
+      { error: 'Cada punto debe pertenecer a una locación activa.' },
+      { status: 400 },
+    );
+  }
+
   const { error } = await supabase.rpc('admin_actualizar_empleado', {
     p_empleado_id: body.id,
     p_perfil: {
@@ -598,6 +678,11 @@ export async function PATCH(request: NextRequest) {
       horarios_semanales: horarios,
     },
     p_hijos: hijos,
+    p_regla_puntos: {
+      locaciones: locacionesPermitidasIds,
+      puntos: puntosPermitidosUnicos,
+      modo: 'RESTRINGIDO',
+    },
   });
   if (error) {
     console.error('No se pudo actualizar el empleado:', error);

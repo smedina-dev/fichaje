@@ -19,7 +19,6 @@ export default function PaginaPunto({
   const [codigo, setCodigo] = useState('');
   const [vence, setVence] = useState('');
   const [ahora, setAhora] = useState<number | null>(null);
-  const [qrVencido, setQrVencido] = useState(false);
   const [nombrePunto, setNombrePunto] = useState('');
   const [error, setError] = useState('');
   const [errorVerificacion, setErrorVerificacion] = useState('');
@@ -58,7 +57,7 @@ export default function PaginaPunto({
     if (!montadoRef.current) return;
     const vencimiento = Date.parse(expiresAt);
     if (Date.now() >= vencimiento) {
-      setQrVencido(true);
+      void emitirRef.current?.();
       return;
     }
 
@@ -79,7 +78,6 @@ export default function PaginaPunto({
           setQr('');
           setCodigo('');
           setVence('');
-          setQrVencido(false);
           if (data.code === 'KIOSCO_NO_REGISTRADO') {
             setKioscoPendiente(true);
             setKioscoError('');
@@ -104,7 +102,6 @@ export default function PaginaPunto({
       }
       if (data.consumed) {
         setErrorVerificacion('');
-        setQrVencido(false);
         if (emitirRef.current) void emitirRef.current();
         return;
       }
@@ -133,7 +130,6 @@ export default function PaginaPunto({
     setKioscoError('');
     setKioscoPendiente(false);
     setReintentoPendiente(false);
-    setQrVencido(false);
     setQr('');
     setCodigo('');
     setVence('');
@@ -412,10 +408,9 @@ export default function PaginaPunto({
             <p className="punto-kiosco-code-label">Código alternativo</p>
             <strong className="qr-code">{codigo}</strong>
             {errorVerificacion && <p role="status">{errorVerificacion}</p>}
-            <p className="punto-kiosco-expira" role={qrVencido ? 'alert' : undefined}>
-              {qrVencido
-                ? 'El QR venció. Actualízalo para continuar fichando.'
-                : `Se renueva al confirmarse el fichaje. Vence a las ${horaVencimiento}.`}
+            <p className="punto-kiosco-expira">
+              Se renueva automáticamente al confirmarse el fichaje o cuando vence.
+              {' '}Este QR vence a las {horaVencimiento}.
             </p>
             <button type="button" onClick={() => void emitir()} disabled={cargando}>
               {cargando ? 'Actualizando...' : 'Actualizar QR'}
